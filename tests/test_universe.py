@@ -5,24 +5,73 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from market_screener import pea
-from market_screener import universe
+from market_screener import pea, universe
 from market_screener import universe_pipeline as up
 
 # (isin, ticker_yf, name, country, exchange, sector, theme, source_index,
 #  status, last_updated)
 ROWS: tuple[tuple, ...] = (
-    ("FR0000121972", "MC.PA", "LVMH", "FR", ".PA", "Luxe", "Qualité",
-     "CAC 40", "ACTIVE", "2026-01-01T00:00:00"),
-    ("DE0007164600", "SAP.DE", "SAP", "DE", ".DE", "Tech", "Qualité",
-     "DAX", "ACTIVE", "2026-01-01T00:00:00"),
+    (
+        "FR0000121972",
+        "MC.PA",
+        "LVMH",
+        "FR",
+        ".PA",
+        "Luxe",
+        "Qualité",
+        "CAC 40",
+        "ACTIVE",
+        "2026-01-01T00:00:00",
+    ),
+    (
+        "DE0007164600",
+        "SAP.DE",
+        "SAP",
+        "DE",
+        ".DE",
+        "Tech",
+        "Qualité",
+        "DAX",
+        "ACTIVE",
+        "2026-01-01T00:00:00",
+    ),
     # Ticker absent de la liste curée statique : sert à vérifier la fusion.
-    ("DE0008404005", "XYZ.DE", "Neue Aktie", "DE", ".DE", "Tech", "Qualité",
-     "DAX", "ACTIVE", "2026-01-01T00:00:00"),
-    ("ES0109300FJ9", "ITX.MC", "Inditex", "ES", ".MC", "Distribution",
-     "Qualité", "CAC 40; IBEX 35", "ACTIVE", "2026-01-01T00:00:00"),
-    (None, "OLD.PA", "Ancienne Valeur", "FR", ".PA", None, None,
-     "SBF 120", "ARCHIVED", "2026-01-01T00:00:00"),
+    (
+        "DE0008404005",
+        "XYZ.DE",
+        "Neue Aktie",
+        "DE",
+        ".DE",
+        "Tech",
+        "Qualité",
+        "DAX",
+        "ACTIVE",
+        "2026-01-01T00:00:00",
+    ),
+    (
+        "ES0109300FJ9",
+        "ITX.MC",
+        "Inditex",
+        "ES",
+        ".MC",
+        "Distribution",
+        "Qualité",
+        "CAC 40; IBEX 35",
+        "ACTIVE",
+        "2026-01-01T00:00:00",
+    ),
+    (
+        None,
+        "OLD.PA",
+        "Ancienne Valeur",
+        "FR",
+        ".PA",
+        None,
+        None,
+        "SBF 120",
+        "ARCHIVED",
+        "2026-01-01T00:00:00",
+    ),
 )
 
 
@@ -45,7 +94,7 @@ def _write_db(rows: list[tuple]) -> Path:
     return path
 
 
-# --- Univers effectif ----------------------------------------------------------------
+# --- Univers effectif -----------------------------------------------------------------
 
 
 def test_effective_universe_fallback_curated_without_db() -> None:
@@ -83,8 +132,18 @@ def test_effective_universe_curated_key_merges_static_and_db() -> None:
 
 def test_custom_rows_always_included() -> None:
     rows = list(ROWS) + [
-        (None, "MYTICK.PA", "Mon Titre", "FR", ".PA", "Tech", "Croissance",
-         "custom", "CUSTOM", "2026-01-01T00:00:00"),
+        (
+            None,
+            "MYTICK.PA",
+            "Mon Titre",
+            "FR",
+            ".PA",
+            "Tech",
+            "Croissance",
+            "custom",
+            "CUSTOM",
+            "2026-01-01T00:00:00",
+        ),
     ]
     _write_db(rows)
     got = universe.effective_universe(("DAX",))
@@ -95,7 +154,7 @@ def test_custom_rows_always_included() -> None:
     assert "OLD.PA" not in symbols  # ARCHIVED jamais inclus
 
 
-# --- Sélection persistée ---------------------------------------------------------------
+# --- Sélection persistée --------------------------------------------------------------
 
 
 def test_selection_default_and_persistence() -> None:
@@ -119,15 +178,12 @@ def test_selection_corrupted_state() -> None:
     assert universe.current_selection() == (universe.CURATED_KEY,)
 
 
-# --- Préréglages -------------------------------------------------------------------------
+# --- Préréglages ----------------------------------------------------------------------
 
 
 def test_presets() -> None:
     assert universe.match_preset((universe.CURATED_KEY,)) == "quick"
-    assert (
-        universe.match_preset(("CAC 40", "DAX", "IBEX 35", "FTSE MIB"))
-        == "baseline"
-    )
+    assert universe.match_preset(("CAC 40", "DAX", "IBEX 35", "FTSE MIB")) == "baseline"
     assert universe.match_preset(("CAC 40", "DAX")) is None
     complete = universe.PRESETS["complete"]["indices"]
     assert len(complete) == 12
@@ -139,7 +195,7 @@ def test_presets() -> None:
     assert recommended == {"CAC 40", "DAX", "IBEX 35", "FTSE MIB"}
 
 
-# --- Lecture de la base -----------------------------------------------------------------
+# --- Lecture de la base ---------------------------------------------------------------
 
 
 def test_db_status_without_db() -> None:
@@ -160,7 +216,7 @@ def test_db_status_counts() -> None:
     }
 
 
-# --- Ajout CUSTOM et complétion pea.find -------------------------------------------------
+# --- Ajout CUSTOM et complétion pea.find ----------------------------------------------
 
 
 def test_add_custom_creates_db_and_is_found() -> None:
@@ -204,7 +260,7 @@ def test_find_in_db_ignores_archived_and_missing() -> None:
     assert lvmh is not None  # trouvé via la liste curée, en priorité
 
 
-# --- Estimation de latence ----------------------------------------------------------------
+# --- Estimation de latence ------------------------------------------------------------
 
 
 def test_latency_estimate() -> None:

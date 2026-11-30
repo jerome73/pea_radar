@@ -55,7 +55,9 @@ def main(argv: list[str] | None = None) -> int:
 
     countries = None
     if args.countries:
-        countries = frozenset(c.strip().upper() for c in args.countries.split(",") if c.strip())
+        countries = frozenset(
+            c.strip().upper() for c in args.countries.split(",") if c.strip()
+        )
         if not countries:
             parser.error("--countries vide")
 
@@ -83,9 +85,12 @@ def main(argv: list[str] | None = None) -> int:
         f"{result.custom_count} custom · {result.archived_count} archivées"
     )
     if result.excluded:
-        print(f"   {len(result.excluded)} excluses (REIT, hors UE/EEE, liquidité, histoire)")
+        count = len(result.excluded)
+        print(f"   {count} excluses (REIT, hors UE/EEE, liquidité, historique)")
     if result.to_review:
-        print(f"   {len(result.to_review)} à revoir : " + ", ".join(result.to_review[:12]))
+        print(
+            f"   {len(result.to_review)} à revoir : " + ", ".join(result.to_review[:12])
+        )
     if result.skipped_indices:
         print("   Indices sautés : " + ", ".join(result.skipped_indices))
     if args.verbose:

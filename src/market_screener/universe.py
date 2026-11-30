@@ -29,7 +29,7 @@ from market_screener.universe_pipeline import DEFAULT_DB, ENV_PATH
 SELECTION_KEY = "universe.selection"
 CURATED_KEY = "curated"
 
-# --- Catalogue des indices activables (affiché dans la section « Univers PEA ») ---
+# --- Catalogue des indices activables (affiché dans la section « Univers PEA ») -------
 
 
 @dataclass(frozen=True)
@@ -53,22 +53,19 @@ INDEX_INFO: tuple[IndexInfo, ...] = (
     IndexInfo(
         "DAX",
         "🇩🇪 DAX",
-        "Les 40 plus grosses entreprises allemandes (SAP, Allianz, BMW, "
-        "Siemens…)",
+        "Les 40 plus grosses entreprises allemandes (SAP, Allianz, BMW, Siemens…)",
         True,
     ),
     IndexInfo(
         "IBEX 35",
         "🇪🇸 IBEX 35",
-        "Les 35 plus grosses entreprises espagnoles (Inditex, Santander, "
-        "Iberdrola…)",
+        "Les 35 plus grosses entreprises espagnoles (Inditex, Santander, Iberdrola…)",
         True,
     ),
     IndexInfo(
         "FTSE MIB",
         "🇮🇹 FTSE MIB",
-        "Les 40 plus grosses entreprises italiennes (UniCredit, Enel, "
-        "Ferrari…)",
+        "Les 40 plus grosses entreprises italiennes (UniCredit, Enel, Ferrari…)",
         True,
     ),
     IndexInfo(
@@ -80,14 +77,12 @@ INDEX_INFO: tuple[IndexInfo, ...] = (
     IndexInfo(
         "CAC Mid 60",
         "🇫🇷 CAC Mid 60",
-        "Les 60 moyennes capitalisations françaises (capitalisation ≈ "
-        "0,5–4 Md€)",
+        "Les 60 moyennes capitalisations françaises (capitalisation ≈ 0,5–4 Md€)",
     ),
     IndexInfo(
         "AEX",
         "🇳🇱 AEX",
-        "Les 30 plus grosses entreprises néerlandaises (ASML, Philips, "
-        "Heineken…)",
+        "Les 30 plus grosses entreprises néerlandaises (ASML, Philips, Heineken…)",
     ),
     IndexInfo(
         "BEL 20",
@@ -97,8 +92,7 @@ INDEX_INFO: tuple[IndexInfo, ...] = (
     IndexInfo(
         "ATX",
         "🇦🇹 ATX",
-        "Les 20 plus grosses entreprises autrichiennes (Raiffeisen, OMV, "
-        "Erste Group…)",
+        "Les 20 plus grosses entreprises autrichiennes (Raiffeisen, OMV, Erste Group…)",
     ),
     IndexInfo(
         "OMXS30",
@@ -108,14 +102,12 @@ INDEX_INFO: tuple[IndexInfo, ...] = (
     IndexInfo(
         "Helsinki 25",
         "🇫🇮 Helsinki 25",
-        "Les 25 plus grosses entreprises finlandaises (Nokia, Fortum, "
-        "Nokian Renkaat…)",
+        "Les 25 plus grosses entreprises finlandaises (Nokia, Fortum, Nokian Renkaat…)",
     ),
     IndexInfo(
         "CPH 25",
         "🇩🇰 CPH 25",
-        "Les 25 plus grosses entreprises danoises (Novo Nordisk, DSV, "
-        "Carlsberg…)",
+        "Les 25 plus grosses entreprises danoises (Novo Nordisk, DSV, Carlsberg…)",
     ),
     IndexInfo(
         CURATED_KEY,
@@ -156,7 +148,7 @@ def match_preset(indices: tuple[str, ...]) -> str | None:
     return None
 
 
-# --- Sélection persistée -----------------------------------------------------------
+# --- Sélection persistée --------------------------------------------------------------
 
 
 def load_selection() -> tuple[str, ...] | None:
@@ -184,7 +176,7 @@ def current_selection() -> tuple[str, ...]:
     return load_selection() or (CURATED_KEY,)
 
 
-# --- Lecture de la base --------------------------------------------------------------
+# --- Lecture de la base ---------------------------------------------------------------
 
 _frame_cache: dict[str, tuple[float, pd.DataFrame | None]] = {}
 
@@ -265,7 +257,7 @@ def _candidate_from_row(row) -> pea.PeaCandidate:
 
 
 def effective_universe(
-    selection: tuple[str, ...] | None = None
+    selection: tuple[str, ...] | None = None,
 ) -> tuple[pea.PeaCandidate, ...]:
     """Valeurs éligibles du périmètre choisi (ACTIVE + CUSTOM de la base).
 
@@ -304,7 +296,7 @@ def effective_universe(
     return tuple(out.values())
 
 
-# --- Complétion de pea.find -------------------------------------------------------------
+# --- Complétion de pea.find -----------------------------------------------------------
 
 _symbol_cache: dict[str, tuple[float, dict[str, pea.PeaCandidate]]] = {}
 
@@ -365,8 +357,15 @@ def add_custom(
             "name = excluded.name, country = excluded.country, "
             "sector = excluded.sector, theme = excluded.theme, "
             "isin = excluded.isin, last_updated = excluded.last_updated",
-            (isin, ticker.upper(), name.strip(), country.upper(), sector, theme,
-             now_iso),
+            (
+                isin,
+                ticker.upper(),
+                name.strip(),
+                country.upper(),
+                sector,
+                theme,
+                now_iso,
+            ),
         )
     reset_cache()
     candidate = pea.PeaCandidate(
@@ -379,7 +378,7 @@ def add_custom(
     return candidate
 
 
-# --- Estimation de latence (badge de la section) ---------------------------------------
+# --- Estimation de latence (badge de la section) --------------------------------------
 
 
 def latency_estimate(count: int) -> tuple[str, str]:

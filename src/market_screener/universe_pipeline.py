@@ -50,7 +50,7 @@ from bs4 import BeautifulSoup
 
 from market_screener import pea
 
-# --- Chemins (surchargeables par variable d'environnement, pour les tests) ---
+# --- Chemins (surchargeables par variable d'environnement, pour les tests) ------------
 
 ENV_PATH = "PEA_UNIVERSE_DB"
 ENV_CACHE = "PEA_UNIVERSE_CACHE"
@@ -60,7 +60,7 @@ DEFAULT_DB = Path.home() / ".market_screener" / "pea_universe.db"
 DEFAULT_CACHE = Path.home() / ".market_screener" / "universe_cache"
 DEFAULT_TICKER_MAP = Path.home() / ".market_screener" / "ticker_map.json"
 
-# --- Paramètres d'exécution -----------------------------------------------------
+# --- Paramètres d'exécution -----------------------------------------------------------
 
 MIN_VOLUME_EUR = 150_000  # volume moyen quotidien minimal, en euros
 MIN_HISTORY_DAYS = 200  # jours d'historique minimum (≈ 1 an de cotation)
@@ -102,7 +102,7 @@ def _sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
-# --- Indices (page Wikipédia, marché d'origine, suffixe Yahoo) ------------------
+# --- Indices (page Wikipédia, marché d'origine, suffixe Yahoo) ------------------------
 
 
 @dataclass(frozen=True)
@@ -125,9 +125,7 @@ INDEXES: tuple[IndexDef, ...] = (
     IndexDef("CAC Mid 60", "https://fr.wikipedia.org/wiki/CAC_Mid_60", "FR", ".PA"),
     IndexDef("AEX", "https://nl.wikipedia.org/wiki/AEX", "NL", ".AS"),
     IndexDef("BEL 20", "https://nl.wikipedia.org/wiki/BEL_20", "BE", ".BR"),
-    IndexDef(
-        "ATX", "https://de.wikipedia.org/wiki/Austrian_Traded_Index", "AT", ".VI"
-    ),
+    IndexDef("ATX", "https://de.wikipedia.org/wiki/Austrian_Traded_Index", "AT", ".VI"),
     IndexDef("OMXS30", "https://sv.wikipedia.org/wiki/OMXS30", "SE", ".ST"),
     IndexDef(
         "Helsinki 25", "https://fi.wikipedia.org/wiki/OMX_Helsinki_25", "FI", ".HE"
@@ -145,7 +143,7 @@ def index_def(key: str) -> IndexDef | None:
     return next((i for i in INDEXES if i.key == key), None)
 
 
-# --- Normalisation de texte -----------------------------------------------------
+# --- Normalisation de texte -----------------------------------------------------------
 
 
 def _norm_text(value: object) -> str:
@@ -191,11 +189,27 @@ def _sector_key_variants(name: str) -> tuple[str, ...]:
     return (key, stripped) if stripped and stripped != key else (key,)
 
 
-# --- Normalisation des tickers (garde-fou C) ------------------------------------
+# --- Normalisation des tickers (garde-fou C) ------------------------------------------
 
 KNOWN_SUFFIXES = frozenset(
-    {"PA", "AS", "BR", "DE", "MI", "MC", "LU", "ST", "CO", "OL", "HE", "VI",
-     "LN", "PS", "AT", "UK"}
+    {
+        "PA",
+        "AS",
+        "BR",
+        "DE",
+        "MI",
+        "MC",
+        "LU",
+        "ST",
+        "CO",
+        "OL",
+        "HE",
+        "VI",
+        "LN",
+        "PS",
+        "AT",
+        "UK",
+    }
 )
 
 
@@ -253,7 +267,7 @@ EXCHANGE_PRIORITY = {
 }
 
 
-# --- Exclusion SIIC/REITs (garde-fou A) -----------------------------------------
+# --- Exclusion SIIC/REITs (garde-fou A) -----------------------------------------------
 
 REIT_KEYWORDS = (
     "siic",
@@ -286,7 +300,7 @@ def is_reit(name: str, sector_raw: str | None) -> bool:
     return any(keyword in text for keyword in REIT_KEYWORDS)
 
 
-# --- Pays et secteurs ------------------------------------------------------------
+# --- Pays et secteurs -----------------------------------------------------------------
 
 COUNTRY_NAMES = {
     "deutschland": "DE",
@@ -315,7 +329,6 @@ COUNTRY_NAMES = {
     "germany": "DE",
     "ireland": "IE",
     "italy": "IT",
-    "luxembourg": "LU",
     "netherlands": "NL",
     "norway": "NO",
     "sweden": "SE",
@@ -590,7 +603,7 @@ def _classify(name: str, sector_raw: str | None) -> tuple[str | None, str | None
     return None, None
 
 
-# --- Dictionnaire curé noms → tickers (jamais de ticker inventé) -----------------
+# --- Dictionnaire curé noms → tickers (jamais de ticker inventé) ----------------------
 
 _EXTRA_TICKERS: dict[str, str] = {
     # Autriche (ATX)
@@ -776,7 +789,7 @@ def _search_yahoo(name: str) -> str | None:
     return best[1] if best else None
 
 
-# --- Lecture Wikipédia ------------------------------------------------------------
+# --- Lecture Wikipédia ----------------------------------------------------------------
 
 COMPOSITION_HEADINGS = (
     "liste des entreprises",
@@ -846,7 +859,6 @@ def _fetch_wiki(url: str) -> tuple[list[pd.DataFrame], list[str]]:
 
 
 NAME_COLS = (
-    "société",
     "societe",
     "societas",
     "company",
@@ -859,13 +871,12 @@ NAME_COLS = (
     "bedrijf",
 )
 SYMBOL_COLS = (
-    "mnémo",
+    "mnemo",
     "mne",
     "mnemonic",
     "ticker",
     "symbole",
     "symbol",
-    "símbolo",
     "simbolo",
     "kortnamn",
     "osakkeen tunnus",
@@ -947,9 +958,14 @@ def _parse_table(frame: pd.DataFrame, index: IndexDef) -> list[RawRow]:
                     RawRow(
                         name=name,
                         raw_symbol=raw,
-                        sector_raw=_clean(row[sec_i]) or None,
-                        isin=_clean(row[isin_i]) or None,
-                        country_raw=_clean(row[ctry_i]) or None,
+                        sector_raw=(_clean(row[sec_i]) if sec_i is not None else None)
+                        or None,
+                        isin=(_clean(row[isin_i]) if isin_i is not None else None)
+                        or None,
+                        country_raw=(
+                            _clean(row[ctry_i]) if ctry_i is not None else None
+                        )
+                        or None,
                         index=index.key,
                     )
                 )
@@ -1010,13 +1026,12 @@ def _parse_holdings_csv(path: Path) -> list[RawRow]:
         isin = _clean(row[isin_i]) if isin_i is not None else None
         country_raw = _clean(row[ctry_i]) if ctry_i is not None else None
         rows.append(
-            RawRow(name, None, None, isin or None, country_raw or None,
-                   "holdings-csv")
+            RawRow(name, None, None, isin or None, country_raw or None, "holdings-csv")
         )
     return rows
 
 
-# --- Vérification de liquidité (yfinance groupé) ---------------------------------
+# --- Vérification de liquidité (yfinance groupé) --------------------------------------
 
 
 def _download_history(tickers: tuple[str, ...], start: datetime) -> pd.DataFrame:
@@ -1040,7 +1055,9 @@ def _fx_rates() -> dict[str, float]:
         ("NOK", "NOKEUR=X"),
     ):
         try:
-            data = yf.download(tickers=pair, start=start, progress=False, auto_adjust=True)
+            data = yf.download(
+                tickers=pair, start=start, progress=False, auto_adjust=True
+            )
             if data is None or data.empty or "Close" not in data:
                 continue
             closes = data["Close"].dropna()
@@ -1096,9 +1113,10 @@ def _stats_cache_file(cache: Path) -> Path:
 def _load_stats(cache: Path) -> dict[str, list[object]]:
     path = _stats_cache_file(cache)
     try:
-        if _now() - datetime.fromtimestamp(
-            path.stat().st_mtime, tz=timezone.utc
-        ) > CACHE_TTL:
+        if (
+            _now() - datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+            > CACHE_TTL
+        ):
             return {}
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1120,14 +1138,12 @@ def _load_stats(cache: Path) -> dict[str, list[object]]:
 def _save_stats(cache: Path, stats: dict[str, list[object]]) -> None:
     try:
         cache.mkdir(parents=True, exist_ok=True)
-        _stats_cache_file(cache).write_text(
-            json.dumps(stats), encoding="utf-8"
-        )
+        _stats_cache_file(cache).write_text(json.dumps(stats), encoding="utf-8")
     except OSError:
         pass
 
 
-# --- Base de données ----------------------------------------------------------------
+# --- Base de données ------------------------------------------------------------------
 
 UNIVERSE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS universe (
@@ -1225,9 +1241,7 @@ def _integrity_problems(
     if critical:
         problems.append(f"{len(critical)} lignes sans ticker/nom/pays")
     if len(skipped) >= len(INDEXES) // 2:
-        problems.append(
-            f"{len(skipped)} indices illisibles : {', '.join(skipped)}"
-        )
+        problems.append(f"{len(skipped)} indices illisibles : {', '.join(skipped)}")
     return problems
 
 
@@ -1265,7 +1279,7 @@ class RunResult:
     error: str = ""
 
 
-# --- Orchestration -------------------------------------------------------------------
+# --- Orchestration --------------------------------------------------------------------
 
 
 def run(
@@ -1274,12 +1288,12 @@ def run(
     progress: Callable[[str], None] | None = None,
     holdings_csv: Path | str | None = None,
     countries: frozenset[str] | None = None,
-    db_path: Path | None = None,
-    cache: Path | None = None,
+    db_file: Path | None = None,
+    cache_root: Path | None = None,
 ) -> RunResult:
     """Exécute le pipeline complet ; ``force`` ignore la fraîcheur du cache."""
-    db = db_path or db_path()
-    cache_dir = cache or cache_dir()
+    db = db_file or db_path()
+    cache = cache_root or cache_dir()
     log: list[str] = []
 
     def say(message: str) -> None:
@@ -1338,22 +1352,22 @@ def run(
         )
 
     # 2. Filtres pays + REITs ------------------------------------------------------
-    candidates: list[RawRow] = []
+    candidates: list[tuple[RawRow, str]] = []
     for raw in raw_rows:
         if is_reit(raw.name, raw.sector_raw):
             excluded.append((raw.name, "SIIC/REIT (non éligible PEA)"))
             continue
-        index_def = index_def(raw.index)
+        idx = index_def(raw.index)
         country = COUNTRY_NAMES.get(_clean(raw.country_raw).casefold())
         if country is None:
-            country = index_def.country if index_def is not None else None
+            country = idx.country if idx is not None else None
         if not country:
             to_review.append(f"{raw.name} (pays inconnu)")
             continue
         if country not in eea:
             excluded.append((raw.name, f"siège hors UE/EEE ({country})"))
             continue
-        candidates.append(raw)
+        candidates.append((raw, country))
 
     # 3. Résolution des tickers -----------------------------------------------------
     cac40_map: dict[str, str] = {
@@ -1362,25 +1376,29 @@ def run(
         if raw.index == "CAC 40" and raw.raw_symbol
     }
     resolved: list[Candidate] = []
-    for raw in candidates:
-        index_def = index_def(raw.index)
-        default_suffix = index_def.suffix if index_def else ".PA"
-        if raw.raw_symbol:
+    for raw, country in candidates:
+        idx = index_def(raw.index)
+        default_suffix = idx.suffix if idx else ".PA"
+        key = name_key(raw.name)
+        # Le dictionnaire curé prime sur le mnémonique Wikipédia : pour les
+        # valeurs connues, c'est le ticker Yahoo vérifié (ex. STMicroelectronics :
+        # « STLAP » sur Wikipédia mais « STMPA.PA » sur Yahoo).
+        ticker = CURATED_TICKERS.get(key)
+        if ticker is None and raw.raw_symbol:
             ticker = to_yahoo_ticker(raw.raw_symbol, default_suffix)
-        else:
-            key = name_key(raw.name)
-            ticker = CURATED_TICKERS.get(key) or cac40_map.get(key) or disk_map.get(key)
-            if ticker is None:
-                if search_used < SEARCH_BUDGET:
-                    search_used += 1
-                    _sleep(SEARCH_SLEEP)
-                    found = _search_yahoo(raw.name)
-                    if found:
-                        disk_map[key] = found
-                        ticker = found
-            if ticker is None:
-                to_review.append(raw.name)
-                continue
+        if ticker is None:
+            ticker = cac40_map.get(key) or disk_map.get(key)
+        if ticker is None:
+            if search_used < SEARCH_BUDGET:
+                search_used += 1
+                _sleep(SEARCH_SLEEP)
+                found = _search_yahoo(raw.name)
+                if found:
+                    disk_map[key] = found
+                    ticker = found
+        if ticker is None:
+            to_review.append(raw.name)
+            continue
         sector, theme = _classify(raw.name, raw.sector_raw)
         if sector is None:
             to_review.append(f"{raw.name} (secteur inconnu)")
@@ -1403,12 +1421,10 @@ def run(
         f"Vérification historique et liquidité ({len(resolved)} tickers, "
         f"lots de {BATCH_SIZE})…"
     )
-    stats = _load_stats(cache_dir)
+    stats = _load_stats(cache)
     missing = [c for c in resolved if c.ticker not in stats]
     fx: dict[str, float] = {}
-    currencies = {
-        SUFFIX_CURRENCY.get(c.suffix, "EUR") for c in missing
-    }
+    currencies = {SUFFIX_CURRENCY.get(c.suffix, "EUR") for c in missing}
     if currencies - {"EUR"}:
         fx = _fx_rates()
         for currency in sorted(currencies - {"EUR"}):
@@ -1428,7 +1444,10 @@ def run(
                     _now() - timedelta(days=HISTORY_LOOKBACK_DAYS),
                 )
             except Exception as exc:
-                say(f"⚠️ lot {number}/{len(batches)} : téléchargement échoué ({exc.__class__.__name__})")
+                say(
+                    f"⚠️ lot {number}/{len(batches)} : téléchargement échoué "
+                    f"({exc.__class__.__name__})"
+                )
         for cand in batch:
             currency = SUFFIX_CURRENCY.get(cand.suffix, "EUR")
             pair = _history_stats(frame, cand.ticker, currency, fx)
@@ -1438,7 +1457,7 @@ def run(
             stats[cand.ticker] = [pair[0], pair[1]]
         if number < len(batches):
             _sleep(BATCH_SLEEP)
-    _save_stats(cache_dir, stats)
+    _save_stats(cache, stats)
 
     kept: list[Candidate] = []
     for cand in resolved:
@@ -1451,9 +1470,7 @@ def run(
             excluded.append((cand.name, f"historique < {MIN_HISTORY_DAYS} j"))
             continue
         if turnover is not None and turnover < MIN_VOLUME_EUR:
-            excluded.append(
-                (cand.name, f"liquidité < {MIN_VOLUME_EUR // 1000} k€/j")
-            )
+            excluded.append((cand.name, f"liquidité < {MIN_VOLUME_EUR // 1000} k€/j"))
             continue
         kept.append(cand)
 
@@ -1486,7 +1503,10 @@ def run(
     # 6. Statuts (jamais de suppression) --------------------------------------------
     now_iso = _now().isoformat()
     by_ticker: dict[str, dict] = {
-        row["ticker_yf"]: row for row in existing_rows if row.get("ticker_yf")
+        row["ticker_yf"]: row
+        for row in existing_rows
+        # Les lignes CUSTOM sont gérées séparément : jamais archivées.
+        if row.get("ticker_yf") and row.get("status") != "CUSTOM"
     }
     custom_rows = [row for row in existing_rows if row.get("status") == "CUSTOM"]
     custom_tickers = {row["ticker_yf"] for row in custom_rows}

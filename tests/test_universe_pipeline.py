@@ -10,17 +10,17 @@ import pytest
 
 from market_screener import universe_pipeline as up
 
-
-# --- Fixtures ----------------------------------------------------------------------
+# --- Fixtures -------------------------------------------------------------------------
 
 
 def _frame(columns: list[str], rows: list[tuple]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=columns)
 
 
-def _fake_history(tickers: tuple[str, ...], days: int = 250, turnover: float = 1_000_000):
+def _fake_history(
+    tickers: tuple[str, ...], days: int = 250, turnover: float = 1_000_000
+):
     index = pd.date_range(end=pd.Timestamp.now().normalize(), periods=days, freq="D")
-    columns = pd.MultiIndex.from_product([list(tickers), ["Close", "Volume"]])
     data: dict = {}
     for ticker in tickers:
         data[(ticker, "Close")] = 20.0
@@ -40,7 +40,11 @@ def env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def offline(monkeypatch):
-    """Coutures réseau simulées : Wikipédia, yfinance, pauses."""
+    """Coutures réseau simulées : Wikipédia, yfinance, pauses.
+
+    ``offline.register(index_key, tables, items)`` alimente une page
+    Wikipédia ; toute page non enregistrée est « illisible ».
+    """
     wiki: dict[str, tuple[list, list]] = {}
     state = SimpleNamespace(wiki_calls=0)
 
@@ -74,6 +78,9 @@ def _read_db(db_file: Path) -> list[dict]:
     with sqlite3.connect(str(db_file)) as connection:
         connection.row_factory = sqlite3.Row
         return [dict(row) for row in connection.execute("SELECT * FROM universe")]
+
+
+# --- Tables de test -------------------------------------------------------------------
 
 
 def _cac40_table() -> pd.DataFrame:
@@ -110,7 +117,30 @@ def _ibex_table() -> pd.DataFrame:
     )
 
 
-# --- Unitaires -----------------------------------------------------------------------
+def _other_tables() -> dict[str, pd.DataFrame]:
+    """Une ligne par « petit » index, pour un monde complet (12 index lisibles).
+
+    Sans eux, 9 index seraient « illisibles » ≥ ½ → le garde-fou d'intégrité
+    ferait aborter le run.
+    """
+    specs = (
+        ("FTSE MIB", "Enel", "ENEL.MI"),
+        ("SBF 120", "Danone", "BN"),
+        ("CAC Mid 60", "Safran", "SAF"),
+        ("AEX", "ASML", "ASML"),
+        ("BEL 20", "AB InBev", "ABI"),
+        ("ATX", "OMV", "OMV"),
+        ("OMXS30", "Volvo B", "VOLV B"),
+        ("Helsinki 25", "Nokia", "NOKIA"),
+        ("CPH 25", "Novo Nordisk B", "NOVO B"),
+    )
+    return {
+        index_key: _frame(["Name", "Ticker", "Sector"], [(name, symbol, "Technology")])
+        for index_key, name, symbol in specs
+    }
+
+
+# --- Unitaires ------------------------------------------------------------------------
 
 
 def test_to_yahoo_ticker() -> None:
@@ -145,10 +175,30 @@ def test_foreign_sector_mapping() -> None:
     assert up._foreign_sector("Secteur inconnu xyz") is None
 
 
+def test_country_names_includes_english() -> None:
+    # Les exports CSV (iShares) listent les pays en anglais.
+    assert up.COUNTRY_NAMES["belgium"] == "BE"
+    assert up.COUNTRY_NAMES["germany"] == "DE"
+    assert up.COUNTRY_NAMES["united kingdom"] == "GB"
+    assert up.COUNTRY_NAMES["switzerland"] == "CH"
+
+
 def test_single_column_names_navbox() -> None:
     frame = pd.DataFrame(
-        {"": ["Novo Nordisk B", "DSV", "Carlsberg B", "Genmab", "NKT",
-              "Ørsted", "Tryg", "Coloplast B", "Danish Wind", "Bavarian Nordic"]}
+        {
+            "": [
+                "Novo Nordisk B",
+                "DSV",
+                "Carlsberg B",
+                "Genmab",
+                "NKT",
+                "Ørsted",
+                "Tryg",
+                "Coloplast B",
+                "Danish Wind",
+                "Bavarian Nordic",
+            ]
+        }
     )
     index_def = up.index_def("CPH 25")
     assert index_def is not None
@@ -160,10 +210,20 @@ def test_single_column_names_navbox() -> None:
 
 def test_names_with_sector_separator() -> None:
     frame = pd.DataFrame(
-        {"": ["AB Inbev - brouwerij", "Ageas - verzekeringen",
-              "UCB - chemie en farma", "Solvay - chemie", "Elia - netbeheer",
-              "KBC - financiën", "Sofina - holding", "Umicore - non-ferro",
-              "Melexis - sensoren", "Lotus Bakeries - voedingsmiddelen"]}
+        {
+            "": [
+                "AB Inbev - brouwerij",
+                "Ageas - verzekeringen",
+                "UCB - chemie en farma",
+                "Solvay - chemie",
+                "Elia - netbeheer",
+                "KBC - financiën",
+                "Sofina - holding",
+                "Umicore - non-ferro",
+                "Melexis - sensoren",
+                "Lotus Bakeries - voedingsmiddelen",
+            ]
+        }
     )
     index_def = up.index_def("BEL 20")
     assert index_def is not None
@@ -187,23 +247,26 @@ def test_history_stats_with_fx() -> None:
     assert up._history_stats(frame, "MISSING.ST", "SEK", {"SEK": 0.09}) is None
 
 
-# --- Exécution complète (simulée) ------------------------------------------------------
+# --- Exécution complète (simulée) -----------------------------------------------------
 
 
 def test_run_end_to_end(env: Path, offline) -> None:
     offline.register("CAC 40", [_cac40_table()])
     offline.register("DAX", [_dax_table()])
     offline.register("IBEX 35", [_ibex_table()])
+    for index_key, table in _other_tables().items():
+        offline.register(index_key, [table])
 
     result = up.run(force=True)
     assert result.ok, result.error
     assert result.skipped is False
+    assert result.skipped_indices == []
     db_file = Path(up.db_path())
     assert db_file.exists()
     rows = _read_db(db_file)
     by_ticker = {row["ticker_yf"]: row for row in rows}
 
-    # Valeurs des trois index, avec secteurs et ISIN.
+    # Valeurs des trois index principaux, avec secteurs et ISIN.
     assert by_ticker["MC.PA"]["name"] == "LVMH"
     assert by_ticker["MC.PA"]["sector"] == "Luxe"
     assert by_ticker["MC.PA"]["country"] == "FR"
@@ -215,6 +278,9 @@ def test_run_end_to_end(env: Path, offline) -> None:
     assert by_ticker["ALV.DE"]["sector"] == "Assurance"
     assert by_ticker["ITX.MC"]["isin"] == "ES0109300FJ9"
     assert by_ticker["ITX.MC"]["source_index"] == "IBEX 35"
+    # Les index « petits » sont aussi couverts.
+    assert by_ticker["ASML.AS"]["country"] == "NL"
+    assert by_ticker["NOVO-B.CO"]["name"] == "Novo Nordisk B"
 
     # REITs exclus, jamais écrites.
     assert not any(t in by_ticker for t in ("URW.PA", "VNA.DE"))
@@ -222,9 +288,9 @@ def test_run_end_to_end(env: Path, offline) -> None:
     assert "Unibail-Rodamco-Westfield" in excluded_names
     assert "Vonovia" in excluded_names
 
-    # Les autres index (non simulés) sont signalés sautés, pas fatals.
-    assert "SBF 120" in result.skipped_indices
-    assert result.new_count >= 7
+    # 4 (CAC 40) + 2 (DAX) + 2 (IBEX 35) + 9 (petits) = 17 nouvelles.
+    assert result.new_count == 17
+    assert result.active_count == 17
 
     # Second run sans force : cache frais, aucun appel Wikipédia.
     wiki_calls = offline.state.wiki_calls
@@ -234,22 +300,25 @@ def test_run_end_to_end(env: Path, offline) -> None:
 
 
 def test_run_integrity_abort_keeps_db(env: Path, offline) -> None:
-    # Première exécution valide : 6 valeurs.
+    # Première exécution valide : monde complet (12 index).
     offline.register("CAC 40", [_cac40_table()])
     offline.register("DAX", [_dax_table()])
+    offline.register("IBEX 35", [_ibex_table()])
+    for index_key, table in _other_tables().items():
+        offline.register(index_key, [table])
     first = up.run(force=True)
-    assert first.ok
+    assert first.ok, first.error
 
-    # Exécution dégradée : seule 1 valeur lisible → intégrité insuffisante.
+    # Exécution dégradée : un seul index lisible → ≥ ½ illisibles → abort.
     offline.clear()
-    offline.register("CAC 40", [_frame(
-        ["Société", "Mnémo", "Secteur"], [("LVMH", "MC", "Luxe")]
-    )])
+    offline.register(
+        "CAC 40", [_frame(["Société", "Mnémo", "Secteur"], [("LVMH", "MC", "Luxe")])]
+    )
     second = up.run(force=True)
     assert not second.ok
     assert "intégrité" in second.error
     rows = _read_db(Path(up.db_path()))
-    assert sum(1 for row in rows if row["status"] == "ACTIVE") == 5
+    assert sum(1 for row in rows if row["status"] == "ACTIVE") == 17
 
 
 def test_run_archives_and_keeps_custom(env: Path, offline) -> None:
@@ -258,8 +327,10 @@ def test_run_archives_and_keeps_custom(env: Path, offline) -> None:
     offline.register("CAC 40", [_cac40_table()])
     offline.register("DAX", [_dax_table()])
     offline.register("IBEX 35", [_ibex_table()])
+    for index_key, table in _other_tables().items():
+        offline.register(index_key, [table])
     first = up.run(force=True)
-    assert first.ok
+    assert first.ok, first.error
 
     # Ajout manuel (CUSTOM) : jamais modifié par le pipeline.
     db_file = Path(up.db_path())
@@ -272,6 +343,8 @@ def test_run_archives_and_keeps_custom(env: Path, offline) -> None:
     # Re-composition : DAX et IBEX 35 disparaissent de la lecture Wikipédia.
     offline.clear()
     offline.register("CAC 40", [_cac40_table()])
+    for index_key, table in _other_tables().items():
+        offline.register(index_key, [table])
     second = up.run(force=True)
     assert second.ok, second.error
     assert second.archived_count == 4  # SAP, Allianz, Inditex, Santander
@@ -294,21 +367,27 @@ def test_run_no_composition_is_fatal(env: Path, offline) -> None:
     assert not result.ok
     assert not Path(up.db_path()).exists()
     assert "aucune composition" in result.error
+    assert len(result.skipped_indices) == len(up.INDEXES)
 
 
 def test_holdings_csv(env: Path, offline, tmp_path: Path) -> None:
     csv = tmp_path / "positions.csv"
     csv.write_text(
-        "Name,ISIN,Weight\n"
-        "AB InBev,US0008504456,1.2\n"
-        "Vonovia SE,DE000A1ML7T2,0.8\n",
+        "Name,ISIN,Country\n"
+        "AB InBev,US0008504456,Belgium\n"
+        "Vonovia SE,DE000A1ML7T2,Germany\n",
         encoding="utf-8",
     )
     offline.register("CAC 40", [_cac40_table()])
+    for index_key, table in _other_tables().items():
+        offline.register(index_key, [table])
     result = up.run(force=True, holdings_csv=csv)
     assert result.ok, result.error
     rows = _read_db(Path(up.db_path()))
     by_ticker = {row["ticker_yf"]: row for row in rows}
-    # Résolu par le dictionnaire curé, avec l'ISIN du CSV.
+    # Résolu par le dictionnaire curé, avec l'ISIN et le pays du CSV.
     assert by_ticker["ABI.BR"]["isin"] == "US0008504456"
+    assert by_ticker["ABI.BR"]["country"] == "BE"
+    # Le ticker est partagé avec l'index BEL 20 : les sources sont fusionnées.
+    assert "holdings-csv" in by_ticker["ABI.BR"]["source_index"]
     assert "Vonovia SE" in {name for name, _ in result.excluded}

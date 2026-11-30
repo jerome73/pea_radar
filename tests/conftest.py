@@ -4,9 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from market_screener import db
-from market_screener import universe
-from market_screener import universe_pipeline
+from market_screener import db, universe, universe_pipeline
 from market_screener.providers import config as provider_config
 from market_screener.providers import registry
 
@@ -15,9 +13,7 @@ from market_screener.providers import registry
 def isolated_state(tmp_path, monkeypatch):
     """Chaque test dispose de sa propre base et d'une configuration vierge."""
     monkeypatch.setenv(db.ENV_PATH, str(tmp_path / "state.db"))
-    monkeypatch.setenv(
-        universe_pipeline.ENV_PATH, str(tmp_path / "pea_universe.db")
-    )
+    monkeypatch.setenv(universe_pipeline.ENV_PATH, str(tmp_path / "pea_universe.db"))
     db.reset_cache_state()
     universe.reset_cache()
     provider_config.reset()
