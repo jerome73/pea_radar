@@ -1,0 +1,12 @@
+# Runtime
+streamlit>=1.48
+yfinance>=0.2.40
+pandas>=2.0
+openpyxl>=3.1  # lecture des exports .xlsx (import du portefeuille)
+xlrd>=2.0  # lecture des anciens exports .xls
+lxml>=5.0  # lecture des tables Wikipédia (pandas.read_html)
+
+# Développement : tests et qualité (PEP 8)
+pytest>=8.0
+pytest-cov>=5.0
+ruff>=0.6

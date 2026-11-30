@@ -1,0 +1,544 @@
+"""Documentation intégrée : fonctionnalités, sources, timing et méthodologie.
+
+Les tableaux sont générés depuis les constantes du code (TTLs, chaînes de
+fournisseurs, seuils, créneaux, mots-clés) : la documentation ne peut pas
+diverger du comportement réel de l'application.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from market_screener import (
+    alerts,
+    allocation,
+    analysis,
+    cache_policy,
+    pea,
+    portfolio_view,
+    screening,
+)
+from market_screener import portfolio as pf
+from market_screener.branding import (
+    ABOUT_LABEL,
+    APP_TAGLINE,
+    APP_TITLE,
+    AUTHOR_NOTE,
+    DOCS_LABEL,
+)
+from market_screener.navigation import VIEW_ABOUT, VIEW_SCREENER, go_to
+from market_screener.providers import registry
+
+_KIND_LABELS = {
+    pf.PortfolioKind.REAL: "💼 Réel (import)",
+    pf.PortfolioKind.VIRTUAL: "🧪 Virtuel (bac à sable)",
+    pf.PortfolioKind.RANDOM: "🎲 Aléatoire (budget)",
+}
+_KIND_RULES = {
+    pf.PortfolioKind.REAL: (
+        "Créé par un import ; les lignes sont éditables via la fiche du titre."
+    ),
+    pf.PortfolioKind.VIRTUAL: (
+        "Vide à la création ; titres ajoutés depuis les Idées PEA et éditables."
+    ),
+    pf.PortfolioKind.RANDOM: (
+        "Tiré depuis les Idées PEA, dans la limite du budget ; graine mémorisée "
+        "et « 🎲 Redessiner » pour recommencer."
+    ),
+}
+
+_ROLES = {
+    "yfinance": "Source par défaut, gratuite et sans clé",
+    "finnhub": "Secours et complément de fondamentaux",
+    "twelvedata": "Secours pour les cours et l'historique",
+    "frankfurter": "Change gratuit vers l'euro",
+    "googlenews": "Presse française pour les alertes (RSS)",
+}
+
+_PROVIDER_DATA = {
+    "yfinance": "Cours, historique, fondamentaux, news, recherche, change",
+    "finnhub": "Cours, fondamentaux, news, recherche",
+    "twelvedata": "Cours, historique",
+    "frankfurter": "Taux de change vers EUR",
+    "googlenews": "Actualités de presse (flux RSS)",
+}
+
+_KEYS = {
+    "yfinance": "Aucune",
+    "finnhub": "FINNHUB_API_KEY",
+    "twelvedata": "TWELVE_DATA_API_KEY",
+    "frankfurter": "Aucune",
+    "googlenews": "Aucune (usage personnel)",
+}
+
+
+def render_docs_page() -> None:
+    """Mode d'emploi pleine page, accessible depuis ⚙️ Réglages."""
+    back, _ = st.columns([1, 3])
+    if back.button("← Retour", key="docs::back", width="stretch"):
+        go_to(VIEW_SCREENER)
+        st.rerun()
+    st.header(DOCS_LABEL)
+    st.caption(
+        f"{APP_TITLE} — {APP_TAGLINE} · Ce que fait chaque section, d'où viennent "
+        "les données et à quelle fréquence elles sont actualisées. Les tableaux "
+        "sont générés depuis la configuration réelle de l'application."
+    )
+    tabs = st.tabs(
+        ["🧩 Fonctionnalités", "🔌 Sources", "⏱️ Rafraîchissement", "🧪 Méthodologie"]
+    )
+    with tabs[0]:
+        _render_features()
+    with tabs[1]:
+        _render_sources()
+    with tabs[2]:
+        _render_refresh()
+    with tabs[3]:
+        _render_methodology()
+
+
+def _render_features() -> None:
+    """Description de chaque vue et des règles de lecture des alertes."""
+    blocks = (
+        (
+            "🔎 Screener — recherche et fiche d'un titre",
+            "Recherche par nom approximatif ou ticker (actions et ETF). La fiche "
+            "affiche le cours, la variation du jour, l'historique, l'analyse par "
+            "horizon, les actualités et, si le titre est détenu, l'avis "
+            "portefeuille. Le bouton « Suivre » ajoute le titre à la liste de la "
+            "barre latérale.",
+        ),
+        (
+            "💼 Portefeuille — valorisation et avis",
+            "Valorisation en euros des lignes affichées : plus-value latente, "
+            "poids par ligne et avis « À renforcer / À garder / À vendre ». Une "
+            "ligne dont le poids dépasse le plafond n'est jamais renforcée. Le "
+            "menu en deux catégories (portefeuilles importés puis démo) et le "
+            "bouton 👁️ choisissent le portefeuille à afficher ; la valeur dans la "
+            "barre latérale et la synthèse de droite suivent ce même portefeuille. "
+            "Le portefeuille ⭐ par défaut reste celui que suivent les alertes, "
+            "les Idées PEA et les avis « détenu ».",
+        ),
+        (
+            "🧭 Répartition — domaines, thèmes et profil",
+            "La rubrique « 📊 Répartition du portefeuille » montre les poids par "
+            "titre puis la ventilation par domaine : "
+            + ", ".join(domain.label for domain in allocation.DOMAINS)
+            + ". La ventilation par domaine est un anneau (donut) dont le survol "
+            "donne le domaine, le poids et la valeur en euros. La "
+            "classification est locale et en cascade : domaine corrigé "
+            "manuellement, ticker PEA, ISIN connu (biotech), libellé et alias "
+            "(biotechnologies, ETF thématiques), similarité de nom avec "
+            "l'univers PEA, puis "
+            "« Non classé ». Les lignes restées non classées sont listées avec "
+            "leur nom, leur ticker et leur ISIN ; au-delà de "
+            f"{allocation.UNCERTAIN_SHARE:.0%} du portefeuille, la classification "
+            "est signalée comme incomplète, à confirmer. Corrigez le domaine "
+            "d'une ligne dans « Lignes du portefeuille » : le choix est enregistré "
+            "et reconduit aux prochains scans. Les domaines seulement pressentis "
+            "ne sont jamais proposés comme absents. Une « ventilation par thème "
+            "PEA » reprend ensuite les cinq tags utilisés dans les Idées PEA : "
+            "chaque barre porte son pourcentage et, au survol, la définition du "
+            "thème. Le profil est déduit des domaines finaux pondérés, met en "
+            "évidence une poche biotech au-delà de "
+            f"{allocation.BIOTECH_FLAG_SHARE:.0%} des titres, et tient compte "
+            "de la concentration. Sous le profil, une toile d'araignée trace "
+            "cinq axes famille et l'axe Diversification, avec un texte "
+            "synthétique de 2–3 phrases. Le bouton « 🔄 Rafraîchir » relit le "
+            "portefeuille et recalcule la rubrique, sans aucun appel réseau. "
+            "Analyse indicative, pas un conseil en investissement.",
+        ),
+        (
+            "📈 Évolution du portefeuille",
+            "Dans le détail, juste sous la valorisation : la valeur des titres "
+            "(hors espèces, rappelées en note) reconstituée à chaque date sur la "
+            "période choisie — "
+            + ", ".join(label for label, _ in portfolio_view.EVOLUTION_PERIODS)
+            + " (défaut « 1 an ») — à partir des quantités actuelles et des "
+            "cours de clôture. Les titres en devise étrangère sont convertis au "
+            "taux de change historique, ou au taux spot si l'historique manque. "
+            "Les lignes sans historique sont exclues et listées. Si rien n'est "
+            "exploitable, la section affiche « N/A ». La variation sur la "
+            "période est indiquée en delta. Indication, pas un conseil en "
+            "investissement.",
+        ),
+        (
+            "🛒 Achat suggéré avec les espèces",
+            "Dans le détail, après « 💶 Espèces disponibles » : si la "
+            "trésorerie est positive, une proposition d'achat utilise les titres "
+            "du classement Idées PEA (renforcements possibles + découvertes). "
+            "Le levier « Profil d'achat » a cinq crans, du plus prudent au plus "
+            "agressif (Ultra sécurisé → Ultra dynamique) ; la définition du cran "
+            "choisi et le mix visé (dynamique / valeur / sécuritaire) "
+            "s'affichent en dessous, et l'encart « ❓ Comparer les 5 crans » "
+            "détaille les cinq. Le plan retient un titre par famille du mix, "
+            "plus une ligne bonus pour la famille dominante au-delà de "
+            f"{pf.PURCHASE_BONUS_SHARE:.0%}, en quantités entières au PRU "
+            "converti en euros ; le total investi et le reste en espèces sont "
+            "indiqués. Sans classement calculé, un bouton « 📊 Calculer le "
+            "classement » précède toute proposition. Suggestion indicative, pas "
+            "un conseil en investissement.",
+        ),
+        (
+            "🗂️ Portefeuilles multiples — réel, virtuel, aléatoire",
+            "Chaque import crée un nouveau portefeuille réel et laisse les "
+            "précédents disponibles ; l'ancien fichier JSON est migré une seule "
+            "fois. Le bouton ➕ crée un bac à sable virtuel (vide, éditable) ou "
+            "un portefeuille aléatoire : indiquez un budget, l'app tire des "
+            f"titres dans les Idées PEA sans le dépasser ({pf.RANDOM_MAX_LINES} "
+            f"lignes maximum, {pf.RANDOM_MAX_WEIGHT:.0%} par ligne) et mémorise "
+            "la graine du tirage. « 🎲 Redessiner » tire à nouveau. Le changement "
+            "de défaut demande une confirmation qui précise en une ligne que les "
+            "alertes, les Idées PEA et les avis « détenu » changeront de source ; "
+            "un portefeuille de démo peut être promu et génère alors des alertes. "
+            "Dans le détail, les lignes sont ajustables pour tous les types, y "
+            "compris les portefeuilles réels importés : ajout depuis les Idées PEA "
+            "ou saisie manuelle, quantité et PRU éditables, suppression par ligne. "
+            "Les changements vont dans un panier unique et ne sont écrits qu'après "
+            "une synthèse confirmée. Un PRU laissé vide fige le cours du jour "
+            "converti en euros ; le modifier ensuite à la main efface la mention "
+            "« figé au cours du … ». Le détail distingue deux sections : "
+            "« 📊 Évaluation des titres » et « 💶 Espèces disponibles ». La valeur "
+            "affichée est la somme des titres et des espèces ; les poids et la "
+            "variation du jour restent calculés sur les titres seuls. Les espèces "
+            "suivent le même cycle panier → synthèse → confirmation que les "
+            "lignes, et la valeur lue dans les lignes « Espèces / Liquidités / "
+            "Solde / Cash » d'un export est modifiable avant l'import. Un journal "
+            "quotidien suit la valeur des portefeuilles virtuels et aléatoires.",
+        ),
+        (
+            "💡 Idées PEA — classement et découvertes",
+            "Univers de valeurs dont le siège statutaire est dans l'UE/EEE (la "
+            "place de cotation ne fait pas l'éligibilité), ETF uniquement via "
+            "liste blanche. Score composite pondéré, calculé à la demande puis "
+            "mis en cache. Séparation entre titres détenus renforçables et "
+            "nouvelles idées, avec filtre par thème. Le tag de thème de chaque "
+            "carte affiche sa définition en une ligne au survol de la souris.",
+        ),
+        (
+            "🔔 Alertes PEA — veille sur vos titres",
+            "Les actualités des titres détenus sont analysées trois fois par jour "
+            "à 08:00, 12:00 et 16:00 (heure locale) et à la demande avec "
+            "le bouton « 🔄 Actualiser ». Seuls les signaux forts créent une "
+            "alerte par défaut ; l'interrupteur « inclure les signaux modérés "
+            "élargit la détection au prochain scan. Chaque alerte explique son "
+            "déclenchement par ses mots-clés. Une augmentation de capital (AK) "
+            "est classée négatif fort. Le badge 🔴 signale des alertes négatives "
+            "non lues, le badge 🟢 des alertes positives non lues ; les deux "
+            "peuvent s'afficher ensemble. Une alerte devient lue quand vous "
+            "cliquez sur « Lu » ou sur « Tout marquer lu ». Les alertes non lues "
+            "restent affichées ; les alertes lues sont grisées puis supprimées "
+            "après 30 jours.",
+        ),
+        (
+            "⚙️ Réglages — sources, quotas et documentation",
+            "Nombre d'actualités affichées sur une fiche, état des fournisseurs "
+            "et consommation journalière (sans jamais afficher les clés), test "
+            "manuel des sources, vidage du cache et accès à cette documentation.",
+        ),
+        (
+            "⭐ Suivis — liste de suivi locale",
+            "Titres cochés « Suivre », conservés dans l'URL de la page "
+            "(?suivis=...). Les titres du portefeuille y figurent par défaut.",
+        ),
+    )
+    for title, body in blocks:
+        with st.expander(title):
+            st.write(body)
+    with st.expander("🧑‍💻 À propos"):
+        st.write(AUTHOR_NOTE)
+        st.caption(f"{APP_TITLE} · {APP_TAGLINE}")
+        st.button(
+            ABOUT_LABEL,
+            key="open::about-from-docs",
+            on_click=go_to,
+            args=(VIEW_ABOUT,),
+            width="stretch",
+        )
+
+
+def _render_sources() -> None:
+    """Tableau généré depuis la chaîne de fournisseurs et les quotas."""
+    status = registry.status()
+    rows = []
+    for name in registry.PROVIDERS:
+        capabilities = ", ".join(
+            cap.value
+            for cap, chain in registry.CHAINS.items()
+            for provider in chain
+            if provider == name
+        )
+        limit = registry.DAILY_LIMITS.get(name)
+        rows.append(
+            {
+                "Source": name,
+                "Données": _PROVIDER_DATA.get(name, capabilities),
+                "Rôle": _ROLES.get(name, ""),
+                "Capacités": capabilities,
+                "Quota": f"{limit} requêtes/jour" if limit else "illimité",
+                "Clé": _KEYS.get(name, "Aucune"),
+                "État": "prête" if status[name]["configured"] else "non configurée",
+            }
+        )
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption(
+        "Chaîne de secours : yfinance est interrogé en premier ; un fournisseur "
+        "à clé n'est appelé qu'en cas d'échec, avec un budget journalier et une "
+        "pause automatique en cas de panne. Pour les **alertes seulement**, "
+        "toutes les sources disponibles sont agrégées (déduplication par titre) "
+        "afin de ne manquer aucune nouvelle."
+    )
+    st.markdown(
+        "Clés : variables d'environnement `FINNHUB_API_KEY` / "
+        "`TWELVE_DATA_API_KEY` ou clés équivalentes dans `.streamlit/secrets.toml`. "
+        "Elles ne sont ni affichées ni enregistrées dans la base locale."
+    )
+    st.caption(
+        "Google News RSS est utilisé dans un but personnel et non commercial, "
+        "conformément à la notice du flux. Les flux RSS directs de Boursorama et "
+        "La Tribune ne sont plus disponibles (404) : leurs articles sont couverts "
+        "par l'agrégation Google News."
+    )
+
+
+def _render_refresh() -> None:
+    """TTLs et créneaux, lus dans les constantes du code."""
+    st.subheader("Données de marché (interface)")
+    ui_rows = [
+        {
+            "Données": "Cours (fragment auto)",
+            "Fréquence": f"{cache_policy.QUOTE_SECONDS} s",
+        },
+        {
+            "Données": "Historique",
+            "Fréquence": _hours(cache_policy.HISTORY_SECONDS),
+        },
+        {
+            "Données": "Fondamentaux",
+            "Fréquence": _hours(cache_policy.FUNDAMENTALS_SECONDS),
+        },
+        {"Données": "News (fiche)", "Fréquence": _hours(cache_policy.NEWS_SECONDS)},
+        {
+            "Données": "Recherche",
+            "Fréquence": _hours(cache_policy.SEARCH_SECONDS),
+        },
+        {"Données": "Change", "Fréquence": _hours(cache_policy.FX_SECONDS)},
+        {
+            "Données": "Avis portefeuille",
+            "Fréquence": f"{cache_policy.ASSESSMENT_SECONDS} s",
+        },
+        {"Données": "Classement Idées", "Fréquence": _hours(24 * 3600)},
+    ]
+    st.dataframe(pd.DataFrame(ui_rows), hide_index=True, width="stretch")
+
+    st.subheader("Cache persistant des fournisseurs")
+    cache_rows = [
+        {"Capacité": cap.value, "Validité": _hours(seconds)}
+        for cap, seconds in sorted(
+            registry.CACHE_TTL.items(), key=lambda item: item[0].value
+        )
+    ]
+    st.dataframe(pd.DataFrame(cache_rows), hide_index=True, width="stretch")
+    st.caption(
+        "Une valeur expirée peut être servie (« dernière valeur connue », "
+        "signalée ⚠️) plutôt que de bloquer l'affichage. Le bouton "
+        "« Rafraîchir » vide le cache ; il ne remet pas les quotas à zéro."
+    )
+
+    st.subheader("Alertes")
+    st.markdown(
+        "Scans automatiques à **"
+        + ", ".join(f"{hour:02d}:00" for hour in alerts.SCAN_HOURS)
+        + "** (heure locale), plus un scan manuel avec « 🔄 Actualiser ». "
+        "L'auto-scan s'exécute au prochain rendu de l'application : s'il n'y a "
+        "personne devant l'interface, le créneau manqué n'est pas rattrapé. "
+        "Chaque panel affiche la date/heure de sa dernière actualisation "
+        "(« HH:MM » aujourd'hui, « JJ/MM HH:MM » sinon)."
+    )
+
+
+def _render_methodology() -> None:
+    """Seuils et règles, générés depuis les modules métier."""
+    st.subheader("Types de portefeuille")
+    kinds = pd.DataFrame(
+        [
+            {
+                "Type": _KIND_LABELS[kind],
+                "Identifiant": kind.value,
+                "Règle": _KIND_RULES[kind],
+            }
+            for kind in pf.PortfolioKind
+        ]
+    )
+    st.dataframe(kinds, hide_index=True, width="stretch")
+    st.caption(
+        "Le portefeuille par défaut (⭐) pilote les alertes et les avis « détenu » ; "
+        "le menu de page ne change que le portefeuille affiché. Le budget des "
+        "portefeuilles aléatoires est un plafond de tirage distinct des espèces ; "
+        "celles-ci s'ajoutent à la valeur des titres et sont vérifiées à chaque "
+        "application du panier."
+    )
+
+    st.subheader("Répartition et profil")
+    st.caption(
+        "Cascade de classification (premier résultat retenu) : domaine imposé, "
+        "ticker de l'univers PEA, ISIN biotech connu, alias du libellé — "
+        "biotechnologies puis "
+        "secteurs et ETF thématiques —, liste blanche d'ETF, similarité de nom "
+        f"(seuil {allocation.NAME_MATCH_CUTOFF:.2f}), sinon « Non classé ». Un nom "
+        "voisin mais sous ce seuil ("
+        f"{allocation.POTENTIAL_CUTOFF:.2f}) marque un domaine pressenti : il "
+        "n'est pas affiché comme absent. Les domaines sont corrigibles ligne par "
+        "ligne et la correction est persistée."
+    )
+    families = [
+        f"{family} : "
+        + ", ".join(
+            domain
+            for domain, fam in allocation.DOMAIN_FAMILIES.items()
+            if fam == family
+        )
+        for family in ("Croissance", "Cyclique", "Défensif", "Qualité", "Valeur")
+    ]
+    st.caption(
+        "Familles déduites des domaines finaux (correction manuelle incluse), "
+        "les ETF étant neutres : "
+        + " · ".join(families)
+        + ". Une famille domine au-delà de "
+        f"{allocation.RELEVANT_THEME_SHARE:.0%} des titres classés et donne le "
+        "profil (Croissance ou Cyclique → « Dynamique », Défensif ou Qualité → "
+        "« Sécuritaire », Valeur → « Valeur ») ; sinon le profil est "
+        "« Équilibré ». Au-delà de "
+        f"{allocation.BIOTECH_FLAG_SHARE:.0%} de titres en biotechnologies, la "
+        "poche est signalée dans le titre du profil : elle impose « Dynamique » "
+        "si c'est le plus gros domaine, et exclut « Sécuritaire » et « Valeur » "
+        "sinon. Le portefeuille est « concentré » "
+        f"si un domaine dépasse {allocation.CONCENTRATED_SHARE:.0%} ou compte "
+        f"au plus {allocation.CONCENTRATED_DOMAINS} domaines, et « diversifié » "
+        f"avec au moins {allocation.DIVERSIFIED_DOMAINS} domaines dont aucun ne "
+        f"dépasse {allocation.DIVERSIFIED_MAX_SHARE:.0%}. Au-delà de "
+        f"{allocation.INDICATIVE_SHARE:.0%} de titres non classés ou en ETF, "
+        "le profil est signalé comme indicatif."
+    )
+    st.caption(
+        "La « ventilation par thème PEA » affiche les mêmes cinq tags que les "
+        "Idées PEA — leurs définitions en une ligne sont dérivées de "
+        "`pea.THEME_DEFINITIONS` et s'affichent en infobulle au survol des tags "
+        "des cartes et au survol des barres de la ventilation. Ces tags "
+        "suivent le ticker de l'univers PEA, pas la correction manuelle du "
+        "domaine."
+    )
+
+    st.subheader("Évolution du portefeuille")
+    st.caption(
+        "Périodes proposées : "
+        + ", ".join(label for label, _ in portfolio_view.EVOLUTION_PERIODS)
+        + " (défaut « 1 an »). À chaque date, la valeur des titres est la "
+        "somme des quantités actuelles × cours de clôture, convertie en euros : "
+        "devise de la ligne → historique du taux de change (ex. USDEUR=X), "
+        "sinon taux spot, sinon ligne exclue et listée. Les espèces ne sont pas "
+        "incluses dans la courbe ; la variation affichée est celle entre le "
+        "premier et le dernier point disponibles. Les historiques utilisent le "
+        f"cache de {_hours(cache_policy.HISTORY_SECONDS)} (même TTL que les "
+        "autres historiques)."
+    )
+    st.caption(
+        "Toile d'araignée : les cinq axes famille sont la part des titres "
+        "classés dans chaque famille (les ETF neutres et les non classés "
+        "sortent de la base). « Diversification » = équilibre entre domaines "
+        "(1 − indice de Herfindahl, normalisé par le nombre de domaines) × "
+        "largeur : 0 pour un seul domaine, 100 dès "
+        f"{allocation.DIVERSIFIED_DOMAINS} domaines d'égale part. Le texte "
+        "synthétique cite le profil dominant, la poche biotech éventuelle et "
+        "le niveau de diversification (élevée ≥ 66, moyenne ≥ 33, limitée "
+        "en dessous)."
+    )
+
+    st.subheader("Achat suggéré avec les espèces")
+    stops = pd.DataFrame(
+        [
+            {
+                "Cran": stop.label,
+                "Mix dynamique / valeur / sécuritaire": (
+                    f"{stop.mix[0][1]:.0f} / {stop.mix[1][1]:.0f} / "
+                    f"{stop.mix[2][1]:.0f}"
+                ),
+                "Définition": stop.definition,
+            }
+            for stop in pf.PURCHASE_PROFILE_STOPS
+        ]
+    )
+    st.dataframe(stops, hide_index=True, width="stretch")
+    st.caption(
+        "Buckets d'achat dérivés des thèmes PEA : "
+        + " · ".join(
+            f"{theme} → {bucket}" for theme, bucket in pf.PURCHASE_BUCKETS.items()
+        )
+        + f". Une ligne par famille non nulle du mix, dans l'ordre de part "
+        f"décroissante ; plus une ligne bonus pour la famille dominante si sa "
+        f"part est ≥ {pf.PURCHASE_BONUS_SHARE:.0%} et que le plan compte moins "
+        f"de {pf.PURCHASE_MAX_LINES} lignes. Dans chaque famille, le titre au "
+        "meilleur score du classement est retenu, en quantités entières au PRU "
+        "converti en euros ; le reste de la trésorerie et les parts de famille "
+        "sans titre disponible restent en espèces, avec une note. Le pool "
+        "d'idées est le même que la page Idées PEA (renforcements possibles + "
+        "découvertes, cache 24 h) : sans classement calculé, aucun appel réseau "
+        "n'est lancé tant que « 📊 Calculer le classement » n'est pas cliqué."
+    )
+
+    st.subheader("Verdicts par horizon")
+    st.markdown(
+        "Chaque critère vaut **+1**, **0** ou **−1** ; une donnée absente est "
+        "ignorée, jamais pénalisée. Le score est la moyenne des critères "
+        "disponibles. **Intéressante** si le score ≥ "
+        f"**{analysis.SCORE_THRESHOLD}**, **Peu intéressante** si ≤ "
+        f"**−{analysis.SCORE_THRESHOLD}**, sinon **Neutre** ; au moins "
+        f"**{analysis.MIN_SIGNALS}** critères sont nécessaires pour trancher. "
+        "Court terme = technique, moyen terme = tendance/consensus, long terme "
+        "= santé financière et valorisation."
+    )
+
+    st.subheader("Score composite des idées PEA")
+    dimensions = pd.DataFrame(
+        [
+            {
+                "Dimension": name,
+                "Poids": f"{weight:.0%}",
+                "Critères": ", ".join(sorted(keys)),
+            }
+            for name, weight, keys in screening.DIMENSIONS
+        ]
+    )
+    st.dataframe(dimensions, hide_index=True, width="stretch")
+    st.caption(
+        "Éligibilité PEA : siège statutaire dans l'UE/EEE ("
+        f"{len(pea.EEA_COUNTRIES)} pays), ETF via liste blanche manuelle ("
+        f"{len(pea.ETF_ALLOWLIST)} ETF). Un avis « À renforcer » n'est retenu "
+        f"que si le poids reste sous {analysis.MAX_WEIGHT:.0%} du portefeuille."
+    )
+
+    st.subheader("Détection des alertes")
+    st.markdown(
+        "Le titre et le résumé de chaque article sont analysés par mots-clés "
+        "français et anglais. Priorité : **négatif fort > positif fort > "
+        "négatif modéré > positif modéré**. Une augmentation de capital (AK) "
+        "est un **négatif fort**. Les signaux modérés ne génèrent une alerte "
+        "que si l'option est activée."
+    )
+    keyword_rows = []
+    for severity, words in alerts.keywords_by_severity().items():
+        keyword_rows.append({"Sévérité": severity, "Mots-clés": ", ".join(words)})
+    st.dataframe(pd.DataFrame(keyword_rows), hide_index=True, width="stretch")
+    st.caption(
+        "Les articles vus par plusieurs sources sont dédupliqués par titre "
+        "normalisé. Indicateurs automatiques, fournis à titre informatif : "
+        "ce ne sont pas des conseils en investissement."
+    )
+
+
+def _hours(seconds: int) -> str:
+    """Durée lisible à partir de secondes."""
+    if seconds % 3600 == 0:
+        return f"{seconds // 3600} h"
+    return f"{seconds} s"

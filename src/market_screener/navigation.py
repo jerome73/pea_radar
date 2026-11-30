@@ -1,0 +1,54 @@
+"""Navigation entre les vues de l'application (état de session Streamlit)."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+VIEW_KEY = "view"
+NAV_KEY = "navigation"
+VIEW_SCREENER = "screener"
+VIEW_PORTFOLIO = "portfolio"
+VIEW_IDEAS = "ideas"
+VIEW_IMPORT = "import"
+VIEW_ALERTS = "alerts"
+VIEW_DOCS = "docs"
+VIEW_ABOUT = "about"
+
+VIEW_LABELS = {
+    VIEW_SCREENER: "Screener",
+    VIEW_PORTFOLIO: "Portefeuille",
+    VIEW_IDEAS: "Idées",
+    VIEW_IMPORT: "Importer",
+    VIEW_ALERTS: "Alertes",
+    VIEW_DOCS: "Mode d'emploi",
+    VIEW_ABOUT: "À propos de l'auteur",
+}
+
+# Documentation et biographie s'ouvrent depuis la sidebar : elles n'encombrent
+# pas la navigation de travail.
+_HIDDEN_VIEWS = (VIEW_DOCS, VIEW_ABOUT)
+NAV_VIEWS = tuple(view for view in VIEW_LABELS if view not in _HIDDEN_VIEWS)
+VIEW_FROM_LABEL = {label: view for view, label in VIEW_LABELS.items()}
+
+SEARCH_KEY = "search_query"
+FOCUS_KEY = "watchlist_focus"
+
+
+def current_view() -> str:
+    return st.session_state.get(VIEW_KEY, VIEW_SCREENER)
+
+
+def go_to(view: str) -> None:
+    """À utiliser en callback (``on_click``) ou avant ``st.rerun()``."""
+    st.session_state[VIEW_KEY] = view
+
+
+def open_in_screener(symbol: str, name: str | None = None) -> None:
+    """Affiche ``symbol`` en pleine page dans le screener.
+
+    Modifie la valeur du champ de recherche : n'appeler que depuis un callback,
+    ou depuis une vue où ce champ n'est pas affiché.
+    """
+    st.session_state[SEARCH_KEY] = symbol
+    st.session_state[FOCUS_KEY] = (symbol, name)
+    go_to(VIEW_SCREENER)

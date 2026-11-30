@@ -1,0 +1,259 @@
+# 📡 PEA Radar
+
+**Vos titres. Vos signaux. Vos décisions.**
+
+Créé par **Jérôme ARNOU · IA boosted** — développement assisté par IA, données
+indicatives, décisions humaines.
+
+![Logo PEA Radar](src/market_screener/assets/pea_radar.svg)
+
+Screener et veille PEA open-source construits avec [Streamlit](https://streamlit.io)
+et [yfinance](https://github.com/ranaroussi/yfinance). Gratuit et sans clé d'API
+par défaut.
+
+## Prérequis
+
+- Python 3.9 ou plus récent
+
+## Installation
+
+```bash
+git clone <url-du-depot> market-screener
+cd market-screener
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+pip install -e .
+```
+
+## Utilisation
+
+```bash
+streamlit run src/market_screener/app.py
+```
+
+L'application s'ouvre sur http://localhost:8501.
+
+La navigation principale (**Screener / Portefeuille / Idées / Alertes / Importer**)
+est en haut de la barre latérale. Les titres du portefeuille affiché y sont listés :
+un clic sur un titre (ou sur une cellule du tableau) ouvre sa fiche, avec l'avis
+« À garder / À renforcer / À vendre », son explication et le détail par horizon. La
+fiche du titre regroupe le cours, l'avis et les onglets Vue d'ensemble, Analyse,
+Actualités et Portefeuille.
+
+La page **Idées** classe les valeurs éligibles au PEA par score composite et sépare
+les titres déjà détenus pouvant être renforcés des nouvelles idées. Le classement
+n'est calculé qu'à la demande, puis mis en cache 24 h.
+
+La page **Alertes** veille sur les actualités de vos titres détenus. Les signaux
+négatifs forts (ex. **augmentation de capital / AK**, profit warning, enquête) et
+positifs forts (OPA, acquisition, résultats record…) génèrent une alerte ; l'option
+« inclure les signaux modérés » élargit la détection au prochain scan. Chaque alerte
+indique pourquoi elle a été retenue (mots-clés). Un badge **🔴** signale des alertes
+négatives non lues, un badge **🟢** des alertes positives non lues, et les deux
+peuvent apparaître ensemble dans la barre latérale. Cliquez sur **Lu** (ou sur
+**Tout marquer lu**) pour les faire disparaître. Les alertes non lues restent
+affichées ; les alertes lues sont grisées puis effacées après 30 jours.
+
+Les alertes sont actualisées automatiquement à **08:00, 12:00 et 16:00** (heure
+locale, uniquement lorsque l'application est ouverte) et à la demande avec
+**🔄 Actualiser**. Elles agrègent yfinance, Finnhub (si clé) et Google News RSS
+(presse française du SBF120, usage personnel). Une même news vue par plusieurs
+sources ne compte qu'une fois.
+
+Chaque cours, historique ou jeu de données affiche sa provenance et son heure de
+récupération (« HH:MM » aujourd'hui, « JJ/MM HH:MM » sinon). Le bouton
+**Rafraîchir** force une nouvelle lecture ; les actualités et les alertes ont
+leur propre bouton.
+
+## 🗂️ Portefeuilles
+
+Le sélecteur en haut de la page **Portefeuille** s'ouvre en menu à deux sections :
+**💼 Portefeuilles importés (réels)** puis **🧪 Portefeuilles de démo (virtuels et
+aléatoires)**. Il choisit le portefeuille affiché ; le portefeuille marqué ⭐ est le
+**portefeuille par défaut**. Ce sont ses titres que suivent les alertes, les Idées
+PEA et les avis « détenu » — même s'il s'agit d'un portefeuille de démonstration.
+
+| Type | Création | Usage |
+|------|----------|-------|
+| 💼 Réel | import Excel/CSV | positions importées, nom personnalisé, défaut soumis à confirmation |
+| 🧪 Virtuel | bouton ➕ | bac à sable vide, lignes ajoutées puis éditables |
+| 🎲 Aléatoire | bouton ➕ avec budget | tirage dans les Idées PEA (8 lignes max, 20 % par ligne), graine mémorisée et « 🎲 Redessiner » |
+
+Un import **crée toujours un nouveau portefeuille** et conserve les précédents.
+Chaque portefeuille peut être renommé, dupliqué, affiché avec 👁️ (le menu, la
+valeur dans la barre latérale et la synthèse suivent alors le même portefeuille),
+défini par défaut ou supprimé — sauf le défaut, qui est protégé. Changer le défaut
+demande une confirmation : une ligne rappelle que les alertes, les Idées PEA et les
+avis « détenu » suivront le nouveau portefeuille. Afficher un portefeuille de test
+ne change pas le ⭐ défaut.
+
+Le **📊 Détail du portefeuille** distingue deux sections : **📊 Évaluation des
+titres** et **💶 Espèces disponibles**. La valeur affichée est la somme des titres
+et des espèces ; les poids et la variation du jour restent calculés sur les titres
+seuls. Les lignes sont ajustables pour **tous les types**, y compris les réels
+importés : ajout depuis les Idées PEA ou par saisie manuelle (nom et ticker),
+quantité et PRU éditables directement dans la table, suppression par ligne. Les
+espèces se règlent de la même manière. Ajouts, modifications et suppressions sont
+regroupés dans un panier : **Appliquer les modifications** affiche une synthèse
+avant écriture. Un PRU laissé à 0 lors d'un ajout fige le cours du jour converti en
+euros ; modifier ce PRU à la main efface la mention « figé au cours du … ».
+
+Lors d'un import, les lignes « Espèces / Liquidités / Solde / Cash » sont lues et
+le montant détecté peut être corrigé avant création du portefeuille. Le budget des
+portefeuilles aléatoires reste un plafond de tirage, distinct des espèces.
+
+La section **📈 Évolution du portefeuille** reconstitue la valeur des titres
+(hors espèces, rappelées en note) sur la période choisie — 1 j, 5 j, 1 mois,
+6 mois ou 1 an, défaut 1 an — à partir des quantités actuelles et des cours de
+clôture, en euros : devise de la ligne → taux de change historique (ex.
+`USDEUR=X`), sinon taux spot, sinon ligne exclue et listée. La variation sur la
+période est indiquée en delta ; si aucun historique n'est exploitable, la
+section affiche « N/A ».
+
+La rubrique **📊 Répartition du portefeuille** montre les poids par titre, puis la
+**🧭 Ventilation par domaine** en anneau (donut, couleur stable par domaine,
+hauteur adaptée au nombre de domaines, au survol : domaine, poids et valeur en
+euros) : Santé, Biotechnologies, Tech & Numérique, Énergie
+& Utilities, Finance, Industrie & Matériaux, Consommation & Luxe, Défense &
+Aéronautique, Auto & Mobilité, Médias & Télécom, ETF / Diversifié et Non classé.
+La détection est locale et en cascade : domaine corrigé manuellement, ticker PEA,
+ISIN biotech connu, libellé et alias (**biotech** : Moderna, BioNTech, Ipsen, Novo Nordisk, Genmab,
+ArgenX, UCB, CRISPR, « mRNA », « oncologie »… ; ETF santé/tech/énergie avant
+l'ETF générique), similarité de nom, puis « Non classé ». Le détail affiche la
+source de chaque classification, les **⚠️ Lignes non classées** (nom, ticker,
+ISIN, poids) et un avertissement de classification incomplète au-delà de 10 %.
+Corrigez le **Domaine** d'une ligne dans l'éditeur du détail : le choix est
+enregistré et évite ensuite de recommander un secteur déjà détenu. Les domaines
+seulement pressentis sont exclus des domaines absents. La **🏷️ Ventilation par
+thème PEA** reprend les cinq tags des Idées PEA (Croissance, Cyclique, Défensif,
+Qualité, Valeur) : chaque barre porte son pourcentage et, au survol, la
+définition du thème. Le **🎯 Profil d'investisseur** est déduit des domaines
+finaux pondérés (correction manuelle incluse) : familles croissance/cyclique →
+Dynamique, défensif/qualité → Sécuritaire, valeur → Valeur, sinon Équilibré ; une
+poche biotech de plus de 25 % des titres est signalée dans le titre du profil et
+exclut « Sécuritaire » / « Valeur » à moins d'être le plus gros domaine ; la
+concentration (concentré / diversifié) est conservée. Sous le profil, la
+**🕸️ Toile d'araignée du profil** trace cinq axes famille et l'axe
+Diversification (équilibre des domaines par indice de Herfindahl × nombre de
+domaines : 0 pour un seul domaine, 100 dès huit domaines d'égale part), avec un
+texte synthétique de 2–3 phrases. Le bouton **🔄 Rafraîchir**
+relit le portefeuille et recalcule la rubrique sans appel réseau. L'analyse est
+indicative et ne déclenche aucun appel réseau.
+
+La section **🛒 Achat suggéré avec les espèces** (détail, après « 💶 Espèces
+disponibles ») propose, si la trésorerie est positive, des titres du classement
+Idées PEA (renforcements possibles + découvertes) avec leur PRU en euros et la
+quantité entière à acheter. Le levier **Profil d'achat** offre cinq crans
+(🛡️ Ultra sécurisé → ⚡ Ultra dynamique) ; la définition du cran choisi et le mix
+visé (dynamique / valeur / sécuritaire) s'affichent sous le levier, et l'encart
+« ❓ Comparer les 5 crans » détaille les cinq. Le total investi et le reste en
+espèces sont indiqués. Sans classement calculé, un bouton « 📊 Calculer le
+classement » précède toute proposition. Suggestion indicative, pas un conseil en
+investissement.
+
+Les portefeuilles virtuels et aléatoires disposent d'un journal quotidien (valeur,
+investi, plus-value). L'ancien fichier `~/.market_screener/portefeuille.json` est
+migré une seule fois vers `principal` et conservé en `.json.backup`.
+
+## 📖 Mode d'emploi
+
+Le bouton **📖 Mode d'emploi** dans **⚙️ Réglages** ouvre une documentation
+intégrée : fonctionnalité par fonctionnalité, sources de données et leur rôle,
+fréquences de rafraîchissement et méthodologie (verdicts, score PEA, règles
+d'alerte), ainsi qu'une section « À propos » sur la création de l'application.
+Les tableaux sont générés depuis la configuration réelle du code.
+
+La page **👤 À propos de l'auteur** donne la biographie complète de Jérôme ARNOU.
+Elle s'ouvre depuis le bouton placé sous la signature dans la barre latérale, ou
+depuis l'expander « À propos » du Mode d'emploi.
+
+## Clés API (optionnel)
+
+Aucune clé n'est nécessaire : `yfinance` suffit. Si une source temporairement en
+échec doit être remplacée, l'application peut utiliser des fournisseurs de secours.
+Définir une ou plusieurs clés **parmi** :
+
+| Fournisseur | Variable | Données |
+|-------------|----------|---------|
+| Finnhub | `FINNHUB_API_KEY` | cours, fondamentaux, news, recherche |
+| Twelve Data | `TWELVE_DATA_API_KEY` | cours, historique |
+| Frankfurter | aucune clé | taux de change vers l'euro |
+
+Deux façons de les indiquer :
+
+```bash
+# Variables d'environnement
+export FINNHUB_API_KEY="votre-cle"
+export TWELVE_DATA_API_KEY="votre-cle"
+streamlit run src/market_screener/app.py
+```
+
+```toml
+# Ou dans .streamlit/secrets.toml (fichier ignoré par git, ne jamais le committer)
+FINNHUB_API_KEY = "votre-cle"
+TWELVE_DATA_API_KEY = "votre-cle"
+```
+
+Les clés ne sont jamais affichées ni enregistrées dans la base locale. Le panneau
+**🔌 Sources & quotas** de la barre latérale indique l'état de chaque fournisseur,
+la consommation journalière (Finnhub : 800 requêtes/jour, Twelve Data : 700) et
+permet de tester les sources à la demande. Une source non configurée ou en échec
+est simplement ignorée : le reste de l'application continue de fonctionner.
+
+Le cache persistant, l'état des fournisseurs et les portefeuilles sont stockés dans
+`~/.market_screener/state.db` (aucune clé n'y est sauvegardée).
+
+## Développement
+
+```bash
+pytest                   # tests (yfinance et requests mockés, pas de réseau)
+ruff check .             # lint PEP 8
+ruff format --check .    # vérification du formatage
+ruff format .            # formatage
+```
+
+## Structure
+
+```
+market-screener/
+├── src/market_screener/
+│   ├── app.py            # Interface Streamlit : navigation, badges, auto-scan
+│   ├── branding.py       # Nom, signature et chemins des assets
+│   ├── assets/           # Logo wordmark + favicon (SVG)
+│   ├── data.py           # Façade d'accès aux données (+ provenance)
+│   ├── providers/        # yfinance, Finnhub, Twelve Data, Frankfurter, Google News RSS
+│   ├── db.py             # SQLite local : cache, budget, santé, alertes, portefeuilles
+│   ├── cache_policy.py   # Durées de cache
+│   ├── analysis.py       # Santé financière, verdicts par horizon et avis portefeuille
+│   ├── pea.py            # Univers PEA et éligibilité (siège UE/EEE)
+│   ├── screening.py      # Score composite des idées PEA
+│   ├── alerts.py         # Alertes : mots-clés, créneaux, scan (logique pure)
+│   ├── alerts_view.py    # Page « Alertes PEA » (lu/non-lu, actualisation)
+│   ├── docs_view.py      # Documentation intégrée (générée depuis le code)
+│   ├── ideas_view.py     # Page « Idées PEA »
+│   ├── watchlist.py      # Liste de suivi (persistée dans l'URL)
+│   ├── portfolio.py      # Portefeuilles, import, budget, tirage, valorisation
+│   ├── portfolio_store.py# Registre des portefeuilles, migration, session, snapshots
+│   ├── portfolio_view.py # Pages portefeuille (sélecteur, synthèse, édition, import)
+│   ├── navigation.py     # Navigation entre les vues
+│   ├── refresh.py        # Rafraîchissement, provenance et horodatage des panels
+│   └── sources_view.py   # Panneau Sources & quotas
+├── tests/                # Tests pytest
+├── pyproject.toml        # Métadonnées du paquet et config ruff/pytest
+├── requirements.txt
+└── LICENSE
+```
+
+## Avertissement
+
+Les données proviennent de Yahoo Finance via yfinance et, en secours, des fournisseurs
+optionnels configurés ; elles sont fournies à titre informatif uniquement. Ce projet ne
+constitue pas un conseil en investissement. yfinance n'est ni affilié ni approuvé par
+Yahoo ; consultez leurs conditions d'utilisation. L'éligibilité PEA et les scores sont
+indicatifs : vérifiez-les auprès de votre établissement financier.
+
+## Licence
+
+Distribué sous licence MIT. Voir [LICENSE](LICENSE).

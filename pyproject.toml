@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "market-screener"
+version = "0.1.0"
+description = "Screener de marchés open-source basé sur Streamlit et yfinance."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "streamlit>=1.48",
+    "yfinance>=0.2.40",
+    "pandas>=2.0",
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
+    "lxml>=5.0",  # lecture des tables Wikipédia (pandas.read_html)
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py39"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# E/W : pycodestyle (PEP 8), F : pyflakes, I : tri des imports, N : nommage PEP 8
+select = ["E", "W", "F", "I", "N", "B", "UP"]

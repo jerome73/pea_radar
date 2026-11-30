@@ -1,0 +1,314 @@
+"""Tests du pipeline d'univers PEA (hors réseau : toutes les coutures sont simulées)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from market_screener import universe_pipeline as up
+
+
+# --- Fixtures ----------------------------------------------------------------------
+
+
+def _frame(columns: list[str], rows: list[tuple]) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _fake_history(tickers: tuple[str, ...], days: int = 250, turnover: float = 1_000_000):
+    index = pd.date_range(end=pd.Timestamp.now().normalize(), periods=days, freq="D")
+    columns = pd.MultiIndex.from_product([list(tickers), ["Close", "Volume"]])
+    data: dict = {}
+    for ticker in tickers:
+        data[(ticker, "Close")] = 20.0
+        data[(ticker, "Volume")] = turnover / 20.0
+    return pd.DataFrame(data, index=index)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """Base, cache et dictionnaire de tickers isolés dans tmp_path."""
+    monkeypatch.setenv(up.ENV_PATH, str(tmp_path / "pea_universe.db"))
+    monkeypatch.setenv(up.ENV_CACHE, str(tmp_path / "cache"))
+    monkeypatch.setenv(up.ENV_TICKER_MAP, str(tmp_path / "ticker_map.json"))
+    monkeypatch.setattr(up, "MIN_TOTAL_ROWS", 5)
+    return tmp_path
+
+
+@pytest.fixture
+def offline(monkeypatch):
+    """Coutures réseau simulées : Wikipédia, yfinance, pauses."""
+    wiki: dict[str, tuple[list, list]] = {}
+    state = SimpleNamespace(wiki_calls=0)
+
+    def fake_fetch(url: str) -> tuple[list, list]:
+        state.wiki_calls += 1
+        return wiki.get(url, ([], []))
+
+    def fake_history(tickers: tuple[str, ...], start) -> pd.DataFrame:
+        return _fake_history(tickers)
+
+    monkeypatch.setattr(up, "_fetch_wiki", fake_fetch)
+    monkeypatch.setattr(up, "_download_history", fake_history)
+    monkeypatch.setattr(up, "_fx_rates", lambda: {})
+    monkeypatch.setattr(up, "_search_yahoo", lambda name: None)
+    monkeypatch.setattr(up, "_sleep", lambda seconds: None)
+
+    def register(index_key: str, tables: list, items: list | None = None) -> None:
+        index_def = up.index_def(index_key)
+        assert index_def is not None
+        wiki[index_def.url] = (tables, items or [])
+
+    def clear() -> None:
+        wiki.clear()
+
+    return SimpleNamespace(register=register, clear=clear, state=state)
+
+
+def _read_db(db_file: Path) -> list[dict]:
+    import sqlite3
+
+    with sqlite3.connect(str(db_file)) as connection:
+        connection.row_factory = sqlite3.Row
+        return [dict(row) for row in connection.execute("SELECT * FROM universe")]
+
+
+def _cac40_table() -> pd.DataFrame:
+    return _frame(
+        ["Société", "Mnémo", "Secteur"],
+        [
+            ("LVMH", "MC", "Luxe"),
+            ("Air Liquide", "AI", "Chimie"),
+            ("STMicroelectronics", "STLAP", "Technologies"),
+            ("Euronext", "ENX", "Services"),
+            ("Unibail-Rodamco-Westfield", "URW", "Immobilier"),
+        ],
+    )
+
+
+def _dax_table() -> pd.DataFrame:
+    return _frame(
+        ["Name", "Symbol", "Branche", "Sitz (Land)"],
+        [
+            ("SAP", "SAP", "Technologie", "Deutschland"),
+            ("Allianz", "ALV", "Versicherungen", "Deutschland"),
+            ("Vonovia", "VNA", "Immobilien", "Deutschland"),
+        ],
+    )
+
+
+def _ibex_table() -> pd.DataFrame:
+    return _frame(
+        ["Ticker", "Empresa", "Sede", "Sector", "ISIN"],
+        [
+            ("ITX", "Inditex", "Madrid", "Consumo", "ES0109300FJ9"),
+            ("SAN", "Banco Santander", "Santander", "Banca", "ES0109166002"),
+        ],
+    )
+
+
+# --- Unitaires -----------------------------------------------------------------------
+
+
+def test_to_yahoo_ticker() -> None:
+    assert up.to_yahoo_ticker("NOVO B", ".CO") == "NOVO-B.CO"
+    assert up.to_yahoo_ticker("MUV2", ".DE") == "MUV2.DE"
+    assert up.to_yahoo_ticker("ENEL.MI", ".MI") == "ENEL.MI"
+    assert up.to_yahoo_ticker("STMMI", ".MI") == "STMMI.MI"
+    assert up.to_yahoo_ticker("ATCO A", ".ST") == "ATCO-A.ST"
+
+
+def test_name_key() -> None:
+    assert up.name_key("KONE Oyj") == "kone"
+    assert up.name_key("Carlsberg B") == "carlsberg b"
+    assert up.name_key("Carlsberg A") == "carlsberg a"
+    assert up.name_key("STMicroelectronics") == up.name_key("STMicroelectronics")
+    assert up.name_key("L'Oréal") == up.name_key("L'OREAL")
+
+
+def test_is_reit() -> None:
+    assert up.is_reit("Vonovia SE", "Immobilien")
+    assert up.is_reit("CA Immo", None)
+    assert up.is_reit("Aedifica", "vastgoed")
+    assert not up.is_reit("SAP SE", "Technologie")
+    assert not up.is_reit("Air Liquide", "Chimie")
+
+
+def test_foreign_sector_mapping() -> None:
+    assert up._foreign_sector("Technologie") == "Tech"
+    assert up._foreign_sector("Versicherungen") == "Assurance"
+    assert up._foreign_sector("Edelmetalle & Grundstoffe") == "Chimie"
+    assert up._foreign_sector("Consumo") == "Consommation"
+    assert up._foreign_sector("Secteur inconnu xyz") is None
+
+
+def test_single_column_names_navbox() -> None:
+    frame = pd.DataFrame(
+        {"": ["Novo Nordisk B", "DSV", "Carlsberg B", "Genmab", "NKT",
+              "Ørsted", "Tryg", "Coloplast B", "Danish Wind", "Bavarian Nordic"]}
+    )
+    index_def = up.index_def("CPH 25")
+    assert index_def is not None
+    rows = up._parse_table(frame, index_def)
+    names = [row.name for row in rows]
+    assert len(rows) == 10
+    assert "Novo Nordisk B" in names
+
+
+def test_names_with_sector_separator() -> None:
+    frame = pd.DataFrame(
+        {"": ["AB Inbev - brouwerij", "Ageas - verzekeringen",
+              "UCB - chemie en farma", "Solvay - chemie", "Elia - netbeheer",
+              "KBC - financiën", "Sofina - holding", "Umicore - non-ferro",
+              "Melexis - sensoren", "Lotus Bakeries - voedingsmiddelen"]}
+    )
+    index_def = up.index_def("BEL 20")
+    assert index_def is not None
+    rows = up._parse_table(frame, index_def)
+    first = next(row for row in rows if row.name == "AB Inbev")
+    assert first.sector_raw == "brouwerij"
+    # Le secteur néerlandais se mappe : brouwerie → consommation.
+    sector, theme = up._classify("AB Inbev", "brouwerij")
+    assert sector == "Consommation"
+
+
+def test_history_stats_with_fx() -> None:
+    frame = _fake_history(("VOLV-B.ST",), days=250, turnover=100_000)
+    days, turnover = up._history_stats(frame, "VOLV-B.ST", "SEK", {"SEK": 0.09})
+    assert days == 250
+    assert turnover == pytest.approx(9_000.0)
+    # Taux de change indisponible : volume inconnu (filtre sauté en aval).
+    days, turnover = up._history_stats(frame, "VOLV-B.ST", "SEK", {})
+    assert (days, turnover) == (250, None)
+    # Ticker absent du téléchargement.
+    assert up._history_stats(frame, "MISSING.ST", "SEK", {"SEK": 0.09}) is None
+
+
+# --- Exécution complète (simulée) ------------------------------------------------------
+
+
+def test_run_end_to_end(env: Path, offline) -> None:
+    offline.register("CAC 40", [_cac40_table()])
+    offline.register("DAX", [_dax_table()])
+    offline.register("IBEX 35", [_ibex_table()])
+
+    result = up.run(force=True)
+    assert result.ok, result.error
+    assert result.skipped is False
+    db_file = Path(up.db_path())
+    assert db_file.exists()
+    rows = _read_db(db_file)
+    by_ticker = {row["ticker_yf"]: row for row in rows}
+
+    # Valeurs des trois index, avec secteurs et ISIN.
+    assert by_ticker["MC.PA"]["name"] == "LVMH"
+    assert by_ticker["MC.PA"]["sector"] == "Luxe"
+    assert by_ticker["MC.PA"]["country"] == "FR"
+    assert by_ticker["MC.PA"]["status"] == "ACTIVE"
+    assert by_ticker["MC.PA"]["source_index"] == "CAC 40"
+    assert by_ticker["AI.PA"]["sector"] == "Chimie"
+    assert by_ticker["ENX.PA"]["name"] == "Euronext"
+    assert by_ticker["SAP.DE"]["sector"] == "Tech"
+    assert by_ticker["ALV.DE"]["sector"] == "Assurance"
+    assert by_ticker["ITX.MC"]["isin"] == "ES0109300FJ9"
+    assert by_ticker["ITX.MC"]["source_index"] == "IBEX 35"
+
+    # REITs exclus, jamais écrites.
+    assert not any(t in by_ticker for t in ("URW.PA", "VNA.DE"))
+    excluded_names = {name for name, _ in result.excluded}
+    assert "Unibail-Rodamco-Westfield" in excluded_names
+    assert "Vonovia" in excluded_names
+
+    # Les autres index (non simulés) sont signalés sautés, pas fatals.
+    assert "SBF 120" in result.skipped_indices
+    assert result.new_count >= 7
+
+    # Second run sans force : cache frais, aucun appel Wikipédia.
+    wiki_calls = offline.state.wiki_calls
+    again = up.run()
+    assert again.ok and again.skipped
+    assert offline.state.wiki_calls == wiki_calls
+
+
+def test_run_integrity_abort_keeps_db(env: Path, offline) -> None:
+    # Première exécution valide : 6 valeurs.
+    offline.register("CAC 40", [_cac40_table()])
+    offline.register("DAX", [_dax_table()])
+    first = up.run(force=True)
+    assert first.ok
+
+    # Exécution dégradée : seule 1 valeur lisible → intégrité insuffisante.
+    offline.clear()
+    offline.register("CAC 40", [_frame(
+        ["Société", "Mnémo", "Secteur"], [("LVMH", "MC", "Luxe")]
+    )])
+    second = up.run(force=True)
+    assert not second.ok
+    assert "intégrité" in second.error
+    rows = _read_db(Path(up.db_path()))
+    assert sum(1 for row in rows if row["status"] == "ACTIVE") == 5
+
+
+def test_run_archives_and_keeps_custom(env: Path, offline) -> None:
+    import sqlite3
+
+    offline.register("CAC 40", [_cac40_table()])
+    offline.register("DAX", [_dax_table()])
+    offline.register("IBEX 35", [_ibex_table()])
+    first = up.run(force=True)
+    assert first.ok
+
+    # Ajout manuel (CUSTOM) : jamais modifié par le pipeline.
+    db_file = Path(up.db_path())
+    with sqlite3.connect(str(db_file)) as connection:
+        connection.execute(
+            "INSERT INTO universe (ticker_yf, name, country, status, last_updated) "
+            "VALUES ('XYZ.PA', 'Mon Titre', 'FR', 'CUSTOM', '2026-01-01T00:00:00')"
+        )
+
+    # Re-composition : DAX et IBEX 35 disparaissent de la lecture Wikipédia.
+    offline.clear()
+    offline.register("CAC 40", [_cac40_table()])
+    second = up.run(force=True)
+    assert second.ok, second.error
+    assert second.archived_count == 4  # SAP, Allianz, Inditex, Santander
+
+    rows = _read_db(db_file)
+    statuses = {row["ticker_yf"]: row["status"] for row in rows}
+    assert statuses["MC.PA"] == "ACTIVE"
+    assert statuses["SAP.DE"] == "ARCHIVED"
+    assert statuses["XYZ.PA"] == "CUSTOM"
+    # Jamais de suppression : la ligne SAP est encore là, archivée.
+    assert any(row["ticker_yf"] == "SAP.DE" for row in rows)
+
+    # Une copie de sauvegarde horodatée a été créée.
+    backups = list(db_file.parent.glob("pea_universe.db.bak-*"))
+    assert backups
+
+
+def test_run_no_composition_is_fatal(env: Path, offline) -> None:
+    result = up.run(force=True)
+    assert not result.ok
+    assert not Path(up.db_path()).exists()
+    assert "aucune composition" in result.error
+
+
+def test_holdings_csv(env: Path, offline, tmp_path: Path) -> None:
+    csv = tmp_path / "positions.csv"
+    csv.write_text(
+        "Name,ISIN,Weight\n"
+        "AB InBev,US0008504456,1.2\n"
+        "Vonovia SE,DE000A1ML7T2,0.8\n",
+        encoding="utf-8",
+    )
+    offline.register("CAC 40", [_cac40_table()])
+    result = up.run(force=True, holdings_csv=csv)
+    assert result.ok, result.error
+    rows = _read_db(Path(up.db_path()))
+    by_ticker = {row["ticker_yf"]: row for row in rows}
+    # Résolu par le dictionnaire curé, avec l'ISIN du CSV.
+    assert by_ticker["ABI.BR"]["isin"] == "US0008504456"
+    assert "Vonovia SE" in {name for name, _ in result.excluded}
