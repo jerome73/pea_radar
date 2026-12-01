@@ -33,10 +33,13 @@ pip install -e .
 streamlit run src/market_screener/app.py
 ```
 
-L'application s'ouvre sur http://localhost:8501.
+L'application s'ouvre sur http://localhost:8501, directement sur la page
+**🏠 Accueil** : logo, présentation des sections, premières étapes et tour de la
+navigation en 30 secondes. Le même logo figure en tête de la barre latérale.
 
-La navigation principale (**Screener / Portefeuille / Idées / Alertes / Importer**)
-est en haut de la barre latérale. Les titres du portefeuille affiché y sont listés :
+La navigation principale (**Accueil / Screener / Portefeuille / Idées /
+Importer / Alertes / Univers PEA**) est en haut de la barre latérale. Les titres
+du portefeuille affiché y sont listés :
 un clic sur un titre (ou sur une cellule du tableau) ouvre sa fiche, avec l'avis
 « À garder / À renforcer / À vendre », son explication et le détail par horizon. La
 fiche du titre regroupe le cours, l'avis et les onglets Vue d'ensemble, Analyse,
@@ -61,6 +64,18 @@ locale, uniquement lorsque l'application est ouverte) et à la demande avec
 **🔄 Actualiser**. Elles agrègent yfinance, Finnhub (si clé) et Google News RSS
 (presse française du SBF120, usage personnel). Une même news vue par plusieurs
 sources ne compte qu'une fois.
+
+La page **🌍 Univers PEA** construit et maintient la liste des valeurs éligibles
+à partir de sources gratuites sans clé d'API : les indices (CAC 40, DAX, BEL 20…)
+sont lus sur Wikipédia, les tickers vérifiés via yfinance et les positions des ETF
+iShares fournies en CSV. Critères retenus : siège statutaire dans l'UE/EEE (la
+place de cotation ne suffit pas), exclusion des SIIC/REIT, devise convertie en
+euros (SEK, DKK, NOK) et liquidité minimale (150 k€ par jour, au moins 200
+jours). La base SQLite (`~/.market_screener/pea_universe.db`) est actualisée tous
+les 24 h, ou à la demande avec **🔄 Actualiser l'univers**. Trois préréglements
+(⚡ Démarrage rapide, 🇪🇺 Baseline ⭐, 🌍 Complet) et un marché personnalisé
+(« ✂️ Faire son marché ») définissent le périmètre, qui s'applique au classement
+des Idées PEA (« Univers : N valeurs »).
 
 Chaque cours, historique ou jeu de données affiche sa provenance et son heure de
 récupération (« HH:MM » aujourd'hui, « JJ/MM HH:MM » sinon). Le bouton
@@ -219,29 +234,40 @@ ruff format .            # formatage
 ```
 market-screener/
 ├── src/market_screener/
-│   ├── app.py            # Interface Streamlit : navigation, badges, auto-scan
-│   ├── branding.py       # Nom, signature et chemins des assets
-│   ├── assets/           # Logo wordmark + favicon (SVG)
-│   ├── data.py           # Façade d'accès aux données (+ provenance)
-│   ├── providers/        # yfinance, Finnhub, Twelve Data, Frankfurter, Google News RSS
-│   ├── db.py             # SQLite local : cache, budget, santé, alertes, portefeuilles
-│   ├── cache_policy.py   # Durées de cache
-│   ├── analysis.py       # Santé financière, verdicts par horizon et avis portefeuille
-│   ├── pea.py            # Univers PEA et éligibilité (siège UE/EEE)
-│   ├── screening.py      # Score composite des idées PEA
-│   ├── alerts.py         # Alertes : mots-clés, créneaux, scan (logique pure)
-│   ├── alerts_view.py    # Page « Alertes PEA » (lu/non-lu, actualisation)
-│   ├── docs_view.py      # Documentation intégrée (générée depuis le code)
-│   ├── ideas_view.py     # Page « Idées PEA »
-│   ├── watchlist.py      # Liste de suivi (persistée dans l'URL)
-│   ├── portfolio.py      # Portefeuilles, import, budget, tirage, valorisation
-│   ├── portfolio_store.py# Registre des portefeuilles, migration, session, snapshots
-│   ├── portfolio_view.py # Pages portefeuille (sélecteur, synthèse, édition, import)
-│   ├── navigation.py     # Navigation entre les vues
-│   ├── refresh.py        # Rafraîchissement, provenance et horodatage des panels
-│   └── sources_view.py   # Panneau Sources & quotas
-├── tests/                # Tests pytest
-├── pyproject.toml        # Métadonnées du paquet et config ruff/pytest
+│   ├── about_view.py      # Page « À propos de l'auteur » (fond cristal-parapente)
+│   ├── alerts.py          # Alertes : mots-clés, créneaux, scan (logique pure)
+│   ├── alerts_view.py     # Page « Alertes PEA » (lu/non-lu, actualisation)
+│   ├── allocation.py      # Répartition : domaines, thèmes, profil, toile d'araignée
+│   ├── analysis.py        # Santé financière, verdicts par horizon et avis portefeuille
+│   ├── app.py             # Interface Streamlit : navigation, badges, auto-scan
+│   ├── assets/            # Logo wordmark + favicon (SVG)
+│   ├── branding.py        # Nom, signature et chemins des assets
+│   ├── cache_policy.py    # Durées de cache
+│   ├── data.py            # Façade d'accès aux données (+ provenance)
+│   ├── db.py              # SQLite local : cache, budget, santé, alertes, portefeuilles
+│   ├── docs_view.py       # Documentation intégrée (générée depuis le code)
+│   ├── formatting.py      # Formatage des montants et pourcentages
+│   ├── home_view.py       # Page d'accueil (logo, présentation, points de départ)
+│   ├── ideas_view.py      # Page « Idées PEA »
+│   ├── navigation.py      # Navigation entre les vues
+│   ├── pea.py             # Univers PEA et éligibilité (siège UE/EEE)
+│   ├── portfolio.py       # Portefeuilles, import, budget, tirage, valorisation
+│   ├── portfolio_store.py # Registre des portefeuilles, migration, session, snapshots
+│   ├── portfolio_view.py  # Pages portefeuille (sélecteur, synthèse, édition, import)
+│   ├── providers/         # yfinance, Finnhub, Twelve Data, Frankfurter, Google News RSS
+│   ├── refresh.py         # Rafraîchissement, provenance et horodatage des panels
+│   ├── screening.py       # Score composite des idées PEA
+│   ├── section_bg.py      # Fond de section partagé (image en data URI)
+│   ├── sources_view.py    # Panneau Sources & quotas
+│   ├── universe.py        # Base de l'univers PEA : lecture, périmètres, cache
+│   ├── universe_pipeline.py # Construction de l'univers (Wikipédia, yfinance, CSV)
+│   ├── universe_view.py   # Page « Univers PEA » (préréglages, actualisation)
+│   └── watchlist.py       # Liste de suivi (persistée dans l'URL)
+├── scripts/build_pea_universe.py  # Maintenance de l'univers (CLI, 24 h / --force-refresh)
+├── tests/                 # Tests pytest
+├── cristal-parapente-ia.png # Fond des pages Accueil et « À propos de l'auteur »
+├── reseau-neurones.png      # Fond de la barre latérale
+├── pyproject.toml         # Métadonnées du paquet et config ruff/pytest
 ├── requirements.txt
 └── LICENSE
 ```

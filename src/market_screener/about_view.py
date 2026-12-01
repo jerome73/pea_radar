@@ -12,10 +12,19 @@ from market_screener.branding import (
     AUTHOR_BIO,
 )
 from market_screener.navigation import VIEW_SCREENER, go_to
+from market_screener.section_bg import section_background_css
+
+# L'art (cristaux + parapente) est en bas à droite de l'image : on ancre le
+# fond là-bas pour le laisser visible.
+_BG_POSITION = "bottom right"
 
 
 def render_about_page() -> None:
     """Affiche la biographie sans dupliquer le mode d'emploi."""
+    css = section_background_css(_BG_POSITION)
+    if css is not None:
+        st.markdown(css, unsafe_allow_html=True)
+
     back, _ = st.columns([1, 3])
     if back.button("← Retour", key="about::back", width="stretch"):
         go_to(VIEW_SCREENER)

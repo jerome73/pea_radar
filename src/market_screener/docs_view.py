@@ -102,6 +102,14 @@ def _render_features() -> None:
     """Description de chaque vue et des règles de lecture des alertes."""
     blocks = (
         (
+            "🏠 Accueil — page de démarrage",
+            "Affichée au premier lancement : ce que fait chaque section, les "
+            "trois premières étapes pour démarrer et un tour de la navigation en "
+            "30 secondes. Trois boutons raccourcis mènent directement aux Idées, "
+            "au Portefeuille et aux Alertes. Le logo et l'image de fond (cristaux "
+            "et parapente) sont partagés avec la page « À propos de l'auteur ».",
+        ),
+        (
             "🔎 Screener — recherche et fiche d'un titre",
             "Recherche par nom approximatif ou ticker (actions et ETF). La fiche "
             "affiche le cours, la variation du jour, l'historique, l'analyse par "
@@ -230,6 +238,23 @@ def _render_features() -> None:
             "cliquez sur « Lu » ou sur « Tout marquer lu ». Les alertes non lues "
             "restent affichées ; les alertes lues sont grisées puis supprimées "
             "après 30 jours.",
+        ),
+        (
+            "🌍 Univers PEA — périmètre des valeurs éligibles",
+            "La liste des valeurs couvertes est construite automatiquement, sans "
+            "clé d'API : les indices (CAC 40, DAX, BEL 20…) sont lus sur "
+            "Wikipédia, les tickers vérifiés via yfinance et les positions des "
+            "ETF iShares fournies en CSV. Critères retenus : siège statutaire "
+            "dans l'UE/EEE (la place de cotation ne suffit pas), exclusion des "
+            "SIIC/REIT, devise convertie en euros (SEK, DKK, NOK) et liquidité "
+            "minimale de 150 k€ par jour sur au moins 200 jours. La base SQLite "
+            "(`~/.market_screener/pea_universe.db`) est actualisée tous les 24 h "
+            "ou à la demande avec « 🔄 Actualiser l'univers ». Trois "
+            "préréglements — ⚡ Démarrage rapide, 🇪🇺 Baseline ⭐, 🌍 Complet — "
+            "et un marché personnalisé (« ✂️ Faire son marché ») définissent le "
+            "périmètre, qui s'applique au classement des Idées PEA "
+            "(« Univers : N valeurs ») ; un avertissement signale un périmètre "
+            "plus large que le Core.",
         ),
         (
             "⚙️ Réglages — sources, quotas et documentation",

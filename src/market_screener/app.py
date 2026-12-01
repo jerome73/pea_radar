@@ -56,6 +56,7 @@ from market_screener.data import (
 )
 from market_screener.docs_view import render_docs_page
 from market_screener.formatting import format_number, format_signed
+from market_screener.home_view import render_home_page
 from market_screener.ideas_view import render_ideas_page
 from market_screener.navigation import (
     FOCUS_KEY,
@@ -66,12 +67,14 @@ from market_screener.navigation import (
     VIEW_ALERTS,
     VIEW_DOCS,
     VIEW_FROM_LABEL,
+    VIEW_HOME,
     VIEW_IDEAS,
     VIEW_IMPORT,
     VIEW_KEY,
     VIEW_LABELS,
     VIEW_PORTFOLIO,
     VIEW_SCREENER,
+    VIEW_UNIVERSE,
     current_view,
     go_to,
     open_in_screener,
@@ -91,7 +94,9 @@ from market_screener.refresh import (
     render_source,
     sources_line,
 )
+from market_screener.section_bg import sidebar_background_css
 from market_screener.sources_view import render_sources_settings
+from market_screener.universe_view import render_universe_page
 from market_screener.watchlist import (
     QUERY_PARAM,
     parse_watchlist,
@@ -672,12 +677,16 @@ def render_screener_page() -> None:
 def main() -> None:
     """Construit l'interface utilisateur."""
     st.set_page_config(page_title=PAGE_TITLE, page_icon=str(ICON_PATH), layout="wide")
-    st.logo(str(LOGO_PATH), size="large", icon_image=str(ICON_PATH))
     portfolio_store.ensure_portfolios()
     configure_sources()
     maybe_auto_scan()
 
+    sidebar_css = sidebar_background_css()
+    if sidebar_css is not None:
+        st.markdown(sidebar_css, unsafe_allow_html=True)
+
     with st.sidebar:
+        st.image(str(LOGO_PATH), width="stretch")
         st.caption(f"par {APP_AUTHOR}")
         st.button(
             ABOUT_LABEL,
@@ -713,6 +722,9 @@ def main() -> None:
             render_sources_settings()
 
     view = current_view()
+    if view == VIEW_HOME:
+        render_home_page()
+        return
     if view == VIEW_PORTFOLIO:
         render_portfolio_page()
         return
@@ -724,6 +736,9 @@ def main() -> None:
         return
     if view == VIEW_ALERTS:
         render_alerts_page()
+        return
+    if view == VIEW_UNIVERSE:
+        render_universe_page()
         return
     if view == VIEW_DOCS:
         render_docs_page()

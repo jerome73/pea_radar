@@ -45,3 +45,11 @@ ALERTS_HEADING = "🔔 Le radar a sonné"
 ASSETS_DIR = Path(__file__).parent / "assets"
 LOGO_PATH = ASSETS_DIR / "pea_radar.svg"
 ICON_PATH = ASSETS_DIR / "pea_radar_icon.svg"
+
+# Fond de la section « À propos de l'auteur ». Le fichier est conservé à la
+# racine du projet (hors du package) et référencé directement.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+ABOUT_BG_PATH = PROJECT_ROOT / "cristal-parapente-ia.png"
+
+# Fond de la barre latérale (maille de réseau de neurones), même racine.
+SIDEBAR_BG_PATH = PROJECT_ROOT / "reseau-neurones.png"

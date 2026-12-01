@@ -104,7 +104,12 @@ src/market_screener/
 ├── alerts_view.py    # Page « Alertes PEA » : lu/non-lu, actualisation manuelle
 ├── about_view.py     # Biographie pleine page, sans duplication du mode d'emploi
 ├── docs_view.py      # Documentation intégrée, générée depuis les constantes du code
+├── home_view.py      # Page d'accueil : présentation, points de départ, 3 CTA
 ├── ideas_view.py     # Vue « Idées PEA » : classement contrôlé par l'utilisateur
+├── universe.py       # Base de l'univers PEA : périmètres, préselection, cache
+├── universe_pipeline.py # Construction de l'univers : Wikipédia, yfinance, CSV iShares
+├── universe_view.py  # Page « Univers PEA » : préréglages, marché, actualisation
+├── section_bg.py     # Fonds partagés en data URI : sections (Accueil/À propos) + sidebar
 ├── watchlist.py      # Liste de suivi, sérialisée dans l'URL (?suivis=AAPL,MC.PA)
 ├── portfolio.py      # Portefeuilles, import PEA, budget, espèces, tirage, valorisation, plan d'achat (pur)
 ├── portfolio_store.py# Registre, migration JSON, session active, espèces, snapshots
@@ -158,6 +163,29 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
 - `docs_view.py` génère ses tableaux depuis `cache_policy`, `registry`,
   `alerts`, `analysis`, `screening` et `pea` : ne pas y recopier de valeurs en
   dur. `refresh.data_stamp()` fournit l'horodatage de chaque panel.
+
+## Univers PEA (pipeline 100 % gratuit)
+
+- `universe_pipeline.py` construit la base `~/.market_screener/pea_universe.db`
+  sans clé d'API : indices lus sur Wikipédia (pandas `read_html` + lxml), tickers
+  vérifiés par lots via `providers/yfinance.py`, positions des ETF iShares
+  fournies en CSV (`--holdings-csv`). CLI : `scripts/build_pea_universe.py`
+  (cadence 24 h, `--force-refresh` pour forcer).
+- Critères : siège statutaire dans l'UE/EEE (la cotation ne fait pas
+  l'éligibilité), exclusion SIIC/REIT, SEK/DKK/NOK convertis en EUR,
+  normalisation des tickers, `auto_adjust=True`, liquidité ≥ 150 k€/jour et
+  ≥ 200 jours cotés. Le dictionnaire curé prime sur le mnémonique Wikipédia
+  (ex. `STLAP` → `STMPA.PA`).
+- Garde-fous : intégrité ≥ 200 lignes, au moins 50 % du périmètre existant
+  conservé, abort si la moitié des index est illisible, écriture atomique +
+  `.bak`, batches de 50 tickers + sleep 1,5 s, budget de recherche
+  `SEARCH_BUDGET = 30` par run (similarité ≥ 0,75).
+- `universe.py` expose les périmètres (préréglages ⚡ / 🇪🇺 Baseline ⭐ / 🌍
+  Complet, sélection « ✂️ Faire son marché » persistée) et le périmètre effectif
+  ; repli sur l'univers curé de `pea.py` si la base est absente ou vide.
+- Liaison Idées ↔ Univers : la clé du cache du classement est `(version,
+  scope)` ; la page Idées affiche « Univers : N valeurs (périmètre X) » et
+  avertit quand le périmètre dépasse le Core.
 
 ## Portefeuilles multiples
 
@@ -291,9 +319,20 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   doivent les réutiliser au lieu de recopier des libellés ou le texte biographique.
 - `navigation.py` garde `VIEW_DOCS` et `VIEW_ABOUT` hors de `NAV_VIEWS` : ce sont
   des vues contextuelles ouvertes depuis la sidebar, pas des onglets de travail.
+  `VIEW_HOME` est en tête de `VIEW_LABELS` et `current_view()` retombe sur
+  l'accueil au premier lancement (la sidebar affiche le logo en tête).
 - Les assets SVG sont dans `assets/` : `pea_radar.svg` (wordmark) et
   `pea_radar_icon.svg` (favicon / sidebar repliée). Le logo est un radar avec
   une cloche et deux points 🔴/🟢, en bleu nuit et vert émeraude.
+- Le fond des pages Accueil et « À propos de l'auteur » est
+  `cristal-parapente-ia.png` (racine du projet, `branding.ABOUT_BG_PATH`) et
+  le fond de la barre latérale est `reseau-neurones.png`
+  (`branding.SIDEBAR_BG_PATH`) : les images sont utilisées **telles quelles**
+  (aucun traitement ni découpage), injectées en data URI par
+  `section_bg.section_background_css()` (position « bottom right » : l'art est
+  en bas à droite, le contenu reste à gauche) et
+  `section_bg.sidebar_background_css()` sur `[data-testid="stSidebar"]`
+  (image sombre : le texte de la sidebar reste lisible sans voile).
 
 ## Conventions
 

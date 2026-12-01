@@ -6,20 +6,24 @@ import streamlit as st
 
 VIEW_KEY = "view"
 NAV_KEY = "navigation"
+VIEW_HOME = "home"
 VIEW_SCREENER = "screener"
 VIEW_PORTFOLIO = "portfolio"
 VIEW_IDEAS = "ideas"
 VIEW_IMPORT = "import"
 VIEW_ALERTS = "alerts"
+VIEW_UNIVERSE = "universe"
 VIEW_DOCS = "docs"
 VIEW_ABOUT = "about"
 
 VIEW_LABELS = {
+    VIEW_HOME: "🏠 Accueil",
     VIEW_SCREENER: "Screener",
     VIEW_PORTFOLIO: "Portefeuille",
     VIEW_IDEAS: "Idées",
     VIEW_IMPORT: "Importer",
     VIEW_ALERTS: "Alertes",
+    VIEW_UNIVERSE: "Univers PEA",
     VIEW_DOCS: "Mode d'emploi",
     VIEW_ABOUT: "À propos de l'auteur",
 }
@@ -35,7 +39,8 @@ FOCUS_KEY = "watchlist_focus"
 
 
 def current_view() -> str:
-    return st.session_state.get(VIEW_KEY, VIEW_SCREENER)
+    """Vue courante ; au premier lancement, on arrive sur l'accueil."""
+    return st.session_state.get(VIEW_KEY, VIEW_HOME)
 
 
 def go_to(view: str) -> None:

@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import pandas as pd
 import streamlit as st
 
-from market_screener import portfolio_store
+from market_screener import portfolio_store, universe
 from market_screener.analysis import ACTION_STRENGTHEN, MAX_WEIGHT, Recommendation
 from market_screener.formatting import format_number, format_percent
-from market_screener.navigation import open_in_screener
+from market_screener.navigation import VIEW_UNIVERSE, go_to, open_in_screener
 from market_screener.pea import (
-    EEA_COUNTRIES,
     THEME_COLORS,
     THEME_DEFINITIONS,
     THEMES,
@@ -38,8 +36,8 @@ _MEDALS = ("🥇", "🥈", "🥉")
 
 
 @st.cache_data(ttl=RANKING_TTL, show_spinner=False)
-def _rank_cached(version: int) -> list[Idea]:
-    """Calcule le classement une fois par jour (et sur rafraîchissement manuel)."""
+def _rank_cached(version: int, scope: tuple[str, ...]) -> list[Idea]:
+    """Calcule le classement une fois par jour et par périmètre."""
     bar = st.progress(0.0, text="Notation des valeurs PEA…")
 
     def update(done: int, total: int) -> None:
@@ -51,7 +49,7 @@ def _rank_cached(version: int) -> list[Idea]:
 
 
 def load_ranking() -> list[Idea]:
-    return _rank_cached(0)
+    return _rank_cached(0, universe.current_selection())
 
 
 def render_ideas_page() -> None:
@@ -62,12 +60,20 @@ def render_ideas_page() -> None:
         st.write("")
         render_refresh_button("refresh::ideas")
 
+    selection = universe.current_selection()
+    count = len(eligible_universe())
     st.caption(
-        f"Univers de {len(eligible_universe())} valeurs dont le siège est dans "
-        "l'UE/EEE — l'éligibilité PEA dépend du siège, pas de la place de cotation. "
-        "Les ETF restent exclus sauf liste blanche. Score indicatif, pas un conseil "
-        "en investissement."
+        f"Univers : {count} valeurs (périmètre "
+        f"{universe.preset_label(universe.match_preset(selection))}) dont le "
+        "siège est dans l'UE/EEE — l'éligibilité PEA dépend du siège, pas de "
+        "la place de cotation. Les ETF restent exclus sauf liste blanche. "
+        "Score indicatif, pas un conseil en investissement."
     )
+    emoji, latency_text = universe.latency_estimate(count)
+    if emoji != "🟢":
+        st.warning(
+            f"Périmètre élargi : {latency_text}. Ajustez-le dans 🌍 Univers PEA."
+        )
 
     if not st.session_state.get(READY_KEY):
         _render_intro()
@@ -128,25 +134,13 @@ def _render_intro() -> None:
         st.session_state[READY_KEY] = True
         st.rerun()
 
-    with st.expander(f"Univers PEA couvert ({len(eligible_universe())} valeurs)"):
-        frame = pd.DataFrame(
-            [
-                {
-                    "Nom": candidate.name,
-                    "Ticker": candidate.symbol,
-                    "Thème": candidate.theme,
-                    "Secteur": candidate.sector,
-                    "Siège": candidate.country,
-                }
-                for candidate in eligible_universe()
-            ]
-        )
-        st.dataframe(frame, hide_index=True, width="stretch")
-        st.caption(
-            "Pays couverts : "
-            + ", ".join(sorted(EEA_COUNTRIES))
-            + ". La Suisse et le Royaume-Uni sont exclus."
-        )
+    if st.button("🌍 Univers PEA", key="ideas-open-universe", type="tertiary"):
+        go_to(VIEW_UNIVERSE)
+        st.rerun()
+    st.caption(
+        "Le périmètre (indices et titres custom, page 🌍 Univers PEA) "
+        "décide des valeurs notées."
+    )
 
 
 def _held_weights() -> dict[str, float]:
