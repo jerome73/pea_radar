@@ -51,6 +51,10 @@ OPTIONS = {
 _icon = os.environ.get("PEA_RADAR_ICON")
 if _icon and os.path.exists(_icon):
     OPTIONS["iconfile"] = _icon
+elif _icon:
+    # Ne jamais retomber silencieusement sur l'icône Python par défaut :
+    # ce serait invisible dans le plist (CFBundleIconFile = PythonApplet.icns).
+    print(f"⚠️  PEA_RADAR_ICON={_icon} introuvable : icône Python par défaut !")
 
 if __name__ == "__main__":
     setup(app=APP, options={"py2app": OPTIONS})

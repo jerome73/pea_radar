@@ -13,7 +13,16 @@ OUT=$DIST/$APP_NAME.dmg
 # 1. Dépendances de packaging (idempotent)
 $PYTHON -m pip install -q py2app pywebview
 
-# 2. Icône .icns depuis le SVG, via les outils système (optionnelle)
+# 2. Bundle py2app : on installe une copie réelle du paquet (l'install
+#    editable n'est pas copiable) et on nettoie les build antérieurs.
+$PYTHON -m pip install -q --no-deps --force-reinstall .
+rm -rf "$PACKAGING/build" "$DIST"
+
+# 3. Icône .icns depuis le SVG, via les outils système (optionnelle).
+#    Générée APRÈS le nettoyage : l'icns vit dans packaging/build, que
+#    l'étape 2 vide. S'il n'existe plus au moment du bundle, setup.py
+#    retombe silencieusement sur l'icône Python par défaut
+#    (PythonApplet.icns) — bug corrigé ici : le Dock montrait Python.
 ICON=
 ICON_SRC=src/market_screener/assets/pea_radar_icon.svg
 if [ -f "$ICON_SRC" ]; then
@@ -40,16 +49,13 @@ if [ -f "$ICON_SRC" ]; then
     rm -rf "$RENDER_DIR" "$PACKAGING/build/pea_radar.iconset"
 fi
 
-# 3. Bundle py2app. L'install editable (pip install -e .) n'est pas copiable :
-#    on installe une copie réelle pour le build, puis on restaure l'editable.
-$PYTHON -m pip install -q --no-deps --force-reinstall .
-rm -rf "$PACKAGING/build" "$DIST"
+# 4. Bundle py2app (lit PEA_RADAR_ICON).
 ( cd "$PACKAGING" && PEA_RADAR_ICON=$ICON $PYTHON setup.py py2app )
 $PYTHON -m pip install -q --no-deps --force-reinstall -e .
 
 APP=$DIST/$APP_NAME.app
 
-# 4. Contenu du bundle :
+# 5. Contenu du bundle :
 #    - copie réelle du paquet (le zip python39.zip ne contient que des .pyc
 #      sans assets ; le code résout ses fichiers via Path(__file__) et a donc
 #      besoin de vrais fichiers, prioritaires sur le zip grâce au sys.path du
@@ -69,12 +75,12 @@ for name in ("cristal-parapente-ia.png", "reseau-neurones.png"):
     print(f"→ {root / name}")
 EOF
 
-# 5. Thème Streamlit : le serveur embarqué lit .streamlit/ depuis son cwd
+# 6. Thème Streamlit : le serveur embarqué lit .streamlit/ depuis son cwd
 #    (le lanceur le positionne sur Contents/Resources).
 mkdir -p "$APP/Contents/Resources/.streamlit"
 cp .streamlit/config.toml "$APP/Contents/Resources/.streamlit/config.toml"
 
-# 6. .dmg avec lien Applications (glisser-déposer)
+# 7. .dmg avec lien Applications (glisser-déposer)
 STAGE=$PACKAGING/build/dmg
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
