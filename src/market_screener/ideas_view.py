@@ -6,7 +6,7 @@ import streamlit as st
 
 from market_screener import portfolio_store, universe
 from market_screener.analysis import ACTION_STRENGTHEN, MAX_WEIGHT, Recommendation
-from market_screener.formatting import format_number, format_percent
+from market_screener.formatting import format_percent, format_price
 from market_screener.navigation import VIEW_UNIVERSE, go_to, open_in_screener
 from market_screener.pea import (
     THEME_COLORS,
@@ -212,7 +212,7 @@ def _render_card(
             st.caption("Score indisponible : données insuffisantes.")
 
         price = (
-            f"{format_number(idea.price)} {idea.currency}"
+            f"{format_price(idea.price)} {idea.currency}"
             if idea.price is not None
             else "cours indisponible"
         )

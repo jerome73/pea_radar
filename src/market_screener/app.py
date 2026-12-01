@@ -55,7 +55,7 @@ from market_screener.data import (
     search_tickers_sourced,
 )
 from market_screener.docs_view import render_docs_page
-from market_screener.formatting import format_number, format_signed
+from market_screener.formatting import format_number, format_price, format_signed
 from market_screener.home_view import render_home_page
 from market_screener.ideas_view import render_ideas_page
 from market_screener.navigation import (
@@ -196,7 +196,7 @@ def watchlist_label(symbol: str, quote: Quote | None) -> str:
     if quote is None:
         return f"**{symbol}** · cours indisponible"
     currency = f" {quote.currency}" if quote.currency else ""
-    label = f"**{symbol}** · {format_number(quote.price)}{currency}"
+    label = f"**{symbol}** · {format_price(quote.price)}{currency}"
     if quote.change_percent is not None:
         colour = "green" if quote.change_percent >= 0 else "red"
         change = format_signed(quote.change_percent * 100, suffix=" %")
@@ -408,19 +408,17 @@ def render_quote(ticker: str) -> None:
         else None
     )
     with st.container(border=True):
-        st.metric(
-            "Cours actuel", f"{format_number(quote.price)}{currency}", delta=delta
-        )
+        st.metric("Cours actuel", f"{format_price(quote.price)}{currency}", delta=delta)
         details = []
         if quote.previous_close is not None:
             details.append(
-                f"Clôture précédente : {format_number(quote.previous_close)}{currency}"
+                f"Clôture précédente : {format_price(quote.previous_close)}{currency}"
             )
         if quote.extended_label and quote.extended_price is not None:
             gap = quote.extended_price / quote.price - 1
             details.append(
                 f"{quote.extended_label} : "
-                f"{format_number(quote.extended_price)}{currency} "
+                f"{format_price(quote.extended_price)}{currency} "
                 f"({format_signed(gap * 100, suffix=' %')})"
             )
         if details:

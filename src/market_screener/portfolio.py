@@ -26,7 +26,7 @@ from typing import Any
 import pandas as pd
 
 from market_screener.data import Quote
-from market_screener.formatting import format_number
+from market_screener.formatting import format_number, format_price
 from market_screener.paths import data_dir
 
 BASE_CURRENCY = "EUR"
@@ -411,7 +411,7 @@ def draw_portfolio(
                 name=candidate.name,
                 quantity=float(quantity),
                 symbol=candidate.symbol.strip().upper(),
-                unit_cost=round(candidate.price, 4),
+                unit_cost=round_price(candidate.price),
                 cost_at=now,
             )
         )
@@ -566,7 +566,7 @@ def plan_cash_purchase(
         quantity = math.floor(target / pick.price)
         if quantity < 1:
             notes.append(
-                f"{pick.name} : un lot entier ({format_number(pick.price)} €) "
+                f"{pick.name} : un lot entier ({format_price(pick.price)} €) "
                 f"dépasse la part prévue de {format_number(target)} €."
             )
             continue
@@ -578,7 +578,7 @@ def plan_cash_purchase(
                 symbol=pick.symbol,
                 theme=pick.theme,
                 bucket=bucket,
-                price=round(pick.price, 2),
+                price=round_price(pick.price),
                 quantity=quantity,
                 amount=amount,
             )
@@ -703,6 +703,16 @@ def parse_number(value: Any) -> float | None:
     except ValueError:
         return None
     return number if math.isfinite(number) else None
+
+
+def round_price(value: float) -> float:
+    """Convention de cours : 4 décimales, sans troncature aux 2.
+
+    Euronext cote en tick de 0,001 € les petits cours (Inventiva, Carbios,
+    Prosus…) : un arrondi à 2 décimales fausserait PRU figés, tirage
+    aléatoire et +/- (0,004 € × quantité).
+    """
+    return round(value, 4)
 
 
 def _clean_cell(value: Any) -> str | None:

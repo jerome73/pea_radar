@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from market_screener.app import (
     format_number,
+    format_price,
     format_signed,
     market_caption,
     search_result_label,
@@ -40,6 +41,16 @@ def test_data_stamp_shortens_today_and_dates_older_entries():
 def test_format_number_uses_french_conventions():
     assert format_number(12345.6) == "12 345,60"
     assert format_number(0.5, decimals=1) == "0,5"
+
+
+def test_format_price_uses_three_decimals_only_when_needed():
+    # Tick 0,001 € d'Euronext pour les petits cours (Inventiva, Carbios, Prosus).
+    assert format_price(1.234) == "1,234"
+    assert format_price(2.345) == "2,345"
+    # 3ᵉ décimale nulle : affichage classique à 2 décimales.
+    assert format_price(612.4) == "612,40"
+    assert format_price(0.5) == "0,50"
+    assert format_price(4.0) == "4,00"
 
 
 def test_format_signed_uses_ascii_minus_for_streamlit_colours():

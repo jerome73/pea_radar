@@ -47,6 +47,7 @@ from market_screener.formatting import (
     format_euros,
     format_number,
     format_percent,
+    format_price,
     format_signed,
 )
 from market_screener.navigation import (
@@ -520,8 +521,8 @@ def style_holdings(df: pd.DataFrame):
         df.style.format(
             {
                 "Quantité": quantity,
-                "PRU (€)": _fmt(format_number),
-                "Cours": _fmt(format_number),
+                "PRU (€)": _fmt(format_price),
+                "Cours": _fmt(format_price),
                 "Valeur (€)": _fmt(format_number),
                 "Var. jour (%)": _fmt(format_percent),
                 "Var. jour (€)": _fmt(lambda v: format_signed(v)),
@@ -1117,7 +1118,7 @@ def _live_price(symbol: str) -> float | None:
     if not normalised:
         return None
     quote = load_quotes((normalised,)).value.get(normalised)
-    return round(quote.price, 2) if quote and quote.price else None
+    return pf.round_price(quote.price) if quote and quote.price else None
 
 
 def _render_add_lines(portfolio: pf.Portfolio, rows: list[dict]) -> None:
@@ -1150,7 +1151,7 @@ def _render_add_lines(portfolio: pf.Portfolio, rows: list[dict]) -> None:
                     unit_cost = st.number_input(
                         "PRU (€) — 0 = cours actuel",
                         min_value=0.0,
-                        step=0.01,
+                        step=0.001,
                         value=0.0,
                         help="Le cours du jour est converti en euros et figé.",
                     )
@@ -1160,7 +1161,9 @@ def _render_add_lines(portfolio: pf.Portfolio, rows: list[dict]) -> None:
                             name=selected.name,
                             quantity=quantity,
                             symbol=selected.symbol,
-                            unit_cost=round(selected.price, 2) if auto else unit_cost,
+                            unit_cost=(
+                                pf.round_price(selected.price) if auto else unit_cost
+                            ),
                             cost_at=datetime.now(timezone.utc) if auto else None,
                         )
                         _add_to_draft(portfolio.id, rows, holding)
@@ -1174,7 +1177,7 @@ def _render_add_lines(portfolio: pf.Portfolio, rows: list[dict]) -> None:
                 unit_cost = st.number_input(
                     "PRU (€) — 0 = cours actuel",
                     min_value=0.0,
-                    step=0.01,
+                    step=0.001,
                     value=0.0,
                 )
                 if st.form_submit_button("Ajouter au panier"):
@@ -1190,7 +1193,7 @@ def _render_add_lines(portfolio: pf.Portfolio, rows: list[dict]) -> None:
                         name=name.strip(),
                         quantity=quantity,
                         symbol=normalise_symbol(symbol),
-                        unit_cost=round(price, 2),
+                        unit_cost=pf.round_price(price),
                         cost_at=datetime.now(timezone.utc) if auto else None,
                     )
                     _add_to_draft(portfolio.id, rows, holding)
@@ -1499,7 +1502,7 @@ def _render_editor(portfolio: pf.Portfolio) -> None:
                     "Nombre de titres", min_value=0.0, step=1.0
                 ),
                 "PRU (€)": st.column_config.NumberColumn(
-                    "PRU (€)", min_value=0.0, step=0.01
+                    "PRU (€)", min_value=0.0, step=0.001
                 ),
                 "Investi (€)": st.column_config.NumberColumn("Investi (€)"),
                 "Supprimer": st.column_config.CheckboxColumn("Supprimer"),

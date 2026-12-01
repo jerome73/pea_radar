@@ -9,6 +9,16 @@ def format_number(value: float, decimals: int = 2) -> str:
     return text.replace(",", " ").replace(".", ",")
 
 
+def format_price(value: float) -> str:
+    """Cours d'un titre : 3 décimales **uniquement quand nécessaire**.
+
+    Euronext cote en tick de 0,001 € les petits cours (Inventiva, Carbios,
+    Prosus…) ; les autres restent à 2 décimales (``612.4`` → ``"612,40"``).
+    """
+    decimals = 3 if round(value, 3) != round(value, 2) else 2
+    return format_number(value, decimals)
+
+
 def format_signed(value: float, decimals: int = 2, suffix: str = "") -> str:
     """Nombre signé avec un ``-`` ASCII, requis par ``st.metric`` pour la couleur."""
     sign = "+" if value >= 0 else "-"

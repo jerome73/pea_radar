@@ -288,6 +288,14 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   `parse_number()` gère les décimales `.` ou `,` (4 formats, voir tests).
   Le budget aléatoire reste un
   plafond de tirage, libellé « reste à investir », distinct des espèces.
+- **Convention de cours (3 décimales)** : Euronext cote en tick de 0,001 €
+  les petits cours (Inventiva, Carbios, Prosus). Cours et PRU sont stockés via
+  `pf.round_price()` (4 décimales, **jamais** de troncature aux 2 : un PRU
+  figé tronqué fausserait le +/- de 0,004 € × quantité). `format_price()`
+  affiche 3 décimales **uniquement quand la 3ᵉ est non nulle** (1.234 →
+  « 1,234 », 612.4 → « 612,40 ») ; les **montants** (valeur, investi, +/−)
+  restent à 2 décimales via `format_number()`. Les champs de saisie PRU
+  utilisent `step=0.001` pour permettre une saisie à 3 décimales.
 - Les espèces suivent le même cycle que les lignes : `CASH_DRAFT_KEY` /
   `CASH_SOURCE_KEY` / `CASH_VERSION_KEY`, `pf.diff_cash()`, puis
   `_confirm_cash_dialog()` qui n'appelle `store.set_cash()` qu'après « Confirmer ».

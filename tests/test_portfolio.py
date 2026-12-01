@@ -192,6 +192,28 @@ def test_value_portfolio_totals_weights_and_extremes():
     assert summary.unpriced == ("Inconnu", "Sans ticker")
 
 
+def test_value_portfolio_keeps_three_decimal_prices():
+    """Cours à 3 décimales (Inventiva, Carbios, Prosus) : pas de troncature —
+    1.237 × 1000 = 1 237,00 et le +/- sur le PRU 3 décimales est exact."""
+    holdings = [Holding("Inventiva", 1000, symbol="INVT.PA", unit_cost=1.234)]
+    quotes = {"INVT.PA": quote("INVT.PA", 1.237, 1.234)}
+
+    rows, summary = pf.value_portfolio(holdings, quotes)
+
+    row = rows[0]
+    assert row.price == 1.237
+    assert row.value == pytest.approx(1237.0)
+    assert row.gain == pytest.approx(3.0)  # (1.237 − 1.234) × 1000
+    assert summary.total_value == 1237.0
+
+
+def test_round_price_keeps_three_decimals():
+    assert pf.round_price(1.234) == 1.234
+    assert pf.round_price(2.3456) == 2.3456
+    assert pf.round_price(1.23456) == 1.2346
+    assert pf.round_price(612.4) == 612.4
+
+
 def test_value_portfolio_adds_cash_to_total_without_changing_weights():
     holdings = [Holding("LVMH", 5, symbol="MC.PA", unit_cost=600.0)]
     quotes = {"MC.PA": quote("MC.PA", 400.0, 410.0)}

@@ -174,6 +174,23 @@ def test_draw_portfolio_is_deterministic_and_respects_budget():
     assert all(holding.unit_cost == 50 for holding in first)
 
 
+def test_draw_portfolio_keeps_three_decimal_prices():
+    """Les cours à 3 décimales (Inventiva, Carbios) sont figés au PRU tels
+    quels, sans troncature aux 2 décimales."""
+    candidates = [
+        pf.CandidatePrice("INVT.PA", "Inventiva", 1.234, 80),
+        pf.CandidatePrice("CBOS.PA", "Carbios", 2.345, 70),
+    ]
+    as_of = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+    holdings, rest, seed = pf.draw_portfolio(candidates, 500, seed=7, as_of=as_of)
+
+    by_symbol = {holding.symbol: holding for holding in holdings}
+    assert by_symbol["INVT.PA"].unit_cost == 1.234
+    assert by_symbol["CBOS.PA"].unit_cost == 2.345
+    assert pf.invested_amount(holdings) <= 500
+
+
 # --- Achat suggéré avec les espèces ---------------------------------------------
 
 
@@ -233,6 +250,20 @@ def test_plan_cash_purchase_splits_cash_across_buckets():
         assert line.quantity == int(line.amount / line.price)
     assert plan.invested == pytest.approx(sum(line.amount for line in plan.lines))
     assert plan.remaining == pytest.approx(3000.0 - plan.invested)
+
+
+def test_plan_cash_purchase_keeps_three_decimal_prices():
+    """Le prix 3 décimales est conservé tel quel : la quantité entière est
+    calculée sur le prix exact (324 × 1.234 = 399,82, pas 324 × 1.23)."""
+    pool = [_idea("INVT.PA", 1.234, "Défensif", 90)]
+
+    plan = pf.plan_cash_purchase(pool, 1000.0, pf.PURCHASE_PROFILE_STOPS[0])
+
+    assert len(plan.lines) == 1
+    line = plan.lines[0]
+    assert line.price == 1.234
+    assert line.quantity == 324
+    assert line.amount == 399.82
 
 
 def test_plan_cash_purchase_never_reuses_a_symbol():
