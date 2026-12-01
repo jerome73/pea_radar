@@ -40,7 +40,10 @@ if [ -f "$ICON_SRC" ]; then
                 sips -z $dbl $dbl "$SRC_PNG" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
             done
             iconutil -c icns "$ICONSET" -o "$PACKAGING/build/pea_radar.icns"
-            ICON=$PACKAGING/build/pea_radar.icns
+            # Chemin ABSOLU : py2app tourne dans packaging/ (cd), un chemin
+            # relatif à la racine du repo rendrait os.path.exists() faux
+            # dans setup.py → retomberait sur l'icône Python par défaut.
+            ICON=$PWD/$PACKAGING/build/pea_radar.icns
             echo "→ icône : $ICON"
         fi
     else
@@ -49,7 +52,12 @@ if [ -f "$ICON_SRC" ]; then
     rm -rf "$RENDER_DIR" "$PACKAGING/build/pea_radar.iconset"
 fi
 
-# 4. Bundle py2app (lit PEA_RADAR_ICON).
+# 4. Bundle py2app (lit PEA_RADAR_ICON). Garde-fou dur : si l'icône est
+#    annoncée mais absente, échouer plutôt que livrer le défaut Python.
+if [ -n "$ICON" ] && [ ! -f "$ICON" ]; then
+    echo "❌ icône manquante : $ICON" >&2
+    exit 1
+fi
 ( cd "$PACKAGING" && PEA_RADAR_ICON=$ICON $PYTHON setup.py py2app )
 $PYTHON -m pip install -q --no-deps --force-reinstall -e .
 
