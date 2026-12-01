@@ -85,7 +85,7 @@ afficher la clé**.
 src/market_screener/
 ├── app.py            # Point d'entrée Streamlit : navigation, badges, auto-scan
 ├── branding.py       # Identité produit : nom, signature, assets (source de vérité)
-├── assets/           # Logo wordmark et favicon SVG (radar + cloche)
+├── assets/           # Logo wordmark (radar) + icône app / favicon SVG (flèche)
 ├── data.py           # Façade stable : fetch_* / search_tickers + variantes *_sourced
 ├── providers/        # Chaîne de fournisseurs et types normalisés
 │   ├── registry.py   # Ordre de secours, cache, budget, santé, provenance (Sourced)
@@ -387,9 +387,12 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   des vues contextuelles ouvertes depuis la sidebar, pas des onglets de travail.
   `VIEW_HOME` est en tête de `VIEW_LABELS` et `current_view()` retombe sur
   l'accueil au premier lancement (la sidebar affiche le logo en tête).
-- Les assets SVG sont dans `assets/` : `pea_radar.svg` (wordmark) et
-  `pea_radar_icon.svg` (favicon / sidebar repliée). Le logo est un radar avec
-  une cloche et deux points 🔴/🟢, en bleu nuit et vert émeraude.
+- Les assets SVG sont dans `assets/` : `pea_radar.svg` (wordmark, radar avec
+  une cloche et deux points 🔴/🟢, en bleu nuit et vert émeraude) et
+  `pea_radar_icon.svg` (icône d'application : flèche verte montante en
+  zigzag sur fond dégradé bleu nuit → vert, lisible en 32 px). L'icône sert
+  de favicon (onglet) et de source du `.icns` du bundle (Dock) ; elle est
+  volontairement simple car le Dock la rend au petit format.
 - Le fond des pages Accueil et « À propos de l'auteur » est
   `cristal-parapente-ia.png` (racine du projet, `branding.ABOUT_BG_PATH`) et
   le fond de la barre latérale est `reseau-neurones.png`
