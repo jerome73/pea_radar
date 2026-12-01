@@ -85,7 +85,7 @@ afficher la clé**.
 src/market_screener/
 ├── app.py            # Point d'entrée Streamlit : navigation, badges, auto-scan
 ├── branding.py       # Identité produit : nom, signature, assets (source de vérité)
-├── assets/           # Logo wordmark (radar) + icône app / favicon SVG (flèche)
+├── assets/           # Logo wordmark + icône app / favicon SVG (radar + signaux)
 ├── data.py           # Façade stable : fetch_* / search_tickers + variantes *_sourced
 ├── providers/        # Chaîne de fournisseurs et types normalisés
 │   ├── registry.py   # Ordre de secours, cache, budget, santé, provenance (Sourced)
@@ -389,10 +389,12 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   l'accueil au premier lancement (la sidebar affiche le logo en tête).
 - Les assets SVG sont dans `assets/` : `pea_radar.svg` (wordmark, radar avec
   une cloche et deux points 🔴/🟢, en bleu nuit et vert émeraude) et
-  `pea_radar_icon.svg` (icône d'application : flèche verte montante en
-  zigzag sur fond dégradé bleu nuit → vert, lisible en 32 px). L'icône sert
-  de favicon (onglet) et de source du `.icns` du bundle (Dock) ; elle est
-  volontairement simple car le Dock la rend au petit format.
+  `pea_radar_icon.svg` (icône d'application : le glyphe radar du wordmark —
+  arcs, balayage dégradé bleu → vert, figurine blanche, points 🔴/🟢 —
+  **sans** le texte « PEA Radar », sur fond dégradé bleu nuit → vert). Le
+  glyphe est recentré dans le carré 128×128 (groupe `translate(0 -9.25)`)
+  car le repère du wordmark le laisse bas. L'icône sert de favicon (onglet)
+  et de source du `.icns` du bundle (Dock).
 - Le fond des pages Accueil et « À propos de l'auteur » est
   `cristal-parapente-ia.png` (racine du projet, `branding.ABOUT_BG_PATH`) et
   le fond de la barre latérale est `reseau-neurones.png`
