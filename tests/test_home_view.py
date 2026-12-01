@@ -1,0 +1,63 @@
+"""Tests de la page d'accueil."""
+
+from __future__ import annotations
+
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from market_screener import branding
+
+_SCRIPT = """
+import streamlit as st
+from market_screener.home_view import render_home_page
+from market_screener.navigation import current_view
+render_home_page()
+st.caption("view=" + current_view())
+"""
+
+
+def _run():
+    st.session_state.clear()
+    return AppTest.from_string(_SCRIPT).run()
+
+
+def test_home_page_renders_welcome_and_sections():
+    at = _run()
+    assert not [error.value for error in at.exception]
+
+    assert "view=home" in [caption.value for caption in at.caption]
+    captions = "\n".join(caption.value for caption in at.caption)
+    assert branding.APP_TITLE in captions
+
+    subheaders = [value.value for value in at.subheader]
+    assert "Qu'est-ce que PEA Radar ?" in subheaders
+    assert "🚀 Par quoi commencer ?" in subheaders
+    assert "🧭 La navigation en 30 secondes" in subheaders
+
+    body = "\n".join(markdown.value for markdown in at.markdown)
+    assert "LVMH" in body
+    assert "SAP" in body
+    assert "Apple" in body
+    captions = "\n".join(caption.value for caption in at.caption)
+    assert "sans clé API" in captions
+
+
+def test_home_page_lists_the_five_sections():
+    at = _run()
+    body = "\n".join(markdown.value for markdown in at.markdown)
+    for section in ("Idées", "Alertes", "Portefeuille", "Screener", "Univers PEA"):
+        assert section in body
+
+
+def test_home_ctas_navigate_to_each_view():
+    at = _run()
+    for key, view in (
+        ("home-go-ideas", "ideas"),
+        ("home-go-portfolio", "portfolio"),
+        ("home-go-alerts", "alerts"),
+    ):
+        button = [item for item in at.button if item.key == key]
+        assert len(button) == 1, key
+        button[0].click().run()
+        assert not [error.value for error in at.exception]
+        assert f"view={view}" in [caption.value for caption in at.caption]

@@ -1,0 +1,78 @@
+"""Page d'accueil : présentation de PEA Radar et points de départ."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from market_screener.branding import APP_TAGLINE, APP_TITLE, LOGO_PATH
+from market_screener.navigation import VIEW_ALERTS, VIEW_IDEAS, VIEW_PORTFOLIO, go_to
+from market_screener.section_bg import section_background_css
+
+# L'art (cristaux + parapente) est en bas à droite de l'image : le contenu est
+# aligné à gauche pour le laisser visible.
+_BG_POSITION = "bottom right"
+
+
+def render_home_page() -> None:
+    """Accueil : ce que fait l'application, par où commencer, navigation."""
+    css = section_background_css(_BG_POSITION)
+    if css is not None:
+        st.markdown(css, unsafe_allow_html=True)
+
+    st.image(str(LOGO_PATH), width="stretch")
+    st.caption(f"{APP_TITLE} · {APP_TAGLINE}")
+
+    content, _ = st.columns([2, 1], gap="large")
+    with content:
+        st.subheader(f"Qu'est-ce que {APP_TITLE} ?")
+        st.markdown(
+            "\n".join(
+                (
+                    "- **Idées** — classement de l'univers PEA par perspectives "
+                    "et prix justifié, calculé en une trentaine de secondes.",
+                    "- **Alertes** — signaux forts repérés 3 fois par jour "
+                    "(08:00, 12:00, 16:00) sur les titres que vous suivez.",
+                    "- **Portefeuille** — positions réelles ou virtuelles, PRU, "
+                    "répartition par domaine, thèmes et allocation suggérée.",
+                    "- **Screener** — recherche, cours, historique, analyse et "
+                    "actualités de toute valeur admissible au PEA.",
+                    "- **Univers PEA** — la liste des valeurs éligibles, "
+                    "construite automatiquement chaque jour.",
+                )
+            )
+        )
+        st.caption("100 % gratuit, sans clé API : données publiques, mises en cache.")
+
+        st.subheader("🚀 Par quoi commencer ?")
+        st.markdown(
+            "1. **Idées** : cliquez sur « 📊 Calculer le classement » (~30 s) pour "
+            "voir les valeurs les plus prometteuses.\n"
+            "2. **Portefeuille** : saisissez vos positions (réelles ou "
+            "virtuelles) pour suivre votre répartition.\n"
+            "3. **Alertes** : ajoutez des titres à suivre (⭐) et laissez le "
+            "radar sonner."
+        )
+
+        st.subheader("🧭 La navigation en 30 secondes")
+        st.markdown(
+            "- Tout se pilote depuis la **barre latérale gauche** : navigation, "
+            "portefeuille, suivis et réglages.\n"
+            "- Dans **Screener**, cherchez une valeur (ex. « LVMH », « SAP », "
+            "« Apple ») pour ouvrir sa fiche complète.\n"
+            "- Le bouton ⭐ **Suivre** ajoute un titre à votre radar : c'est "
+            "lui qui déclenche les alertes."
+        )
+
+    ideas_col, portfolio_col, alerts_col = st.columns(3)
+    with ideas_col:
+        if st.button("📊 Idées", type="primary", key="home-go-ideas", width="stretch"):
+            go_to(VIEW_IDEAS)
+            st.rerun()
+    with portfolio_col:
+        if st.button("💼 Portefeuille", key="home-go-portfolio", width="stretch"):
+            go_to(VIEW_PORTFOLIO)
+            st.rerun()
+    with alerts_col:
+        if st.button("🔔 Alertes", key="home-go-alerts", width="stretch"):
+            go_to(VIEW_ALERTS)
+            st.rerun()

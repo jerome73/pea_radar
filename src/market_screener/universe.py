@@ -1,6 +1,7 @@
 """Lecture de la base d'univers PEA et périmètre actif de la page Idées.
 
-La base (``~/.market_screener/pea_universe.db``) est remplie par le pipeline
+La base (``pea_universe.db`` dans le dossier de données, voir
+:mod:`market_screener.paths`) est remplie par le pipeline
 :mod:`market_screener.universe_pipeline`. Ce module la lit sans Streamlit :
 - :func:`effective_universe` : valeurs éligibles du périmètre choisi
   (repli sur la liste curée de 72 valeurs tant que la base n'existe pas) ;

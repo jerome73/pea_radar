@@ -27,6 +27,7 @@ import pandas as pd
 
 from market_screener.data import Quote
 from market_screener.formatting import format_number
+from market_screener.paths import data_dir
 
 BASE_CURRENCY = "EUR"
 RANDOM_MAX_WEIGHT = 0.20  # plafond par ligne du tirage aléatoire
@@ -95,7 +96,7 @@ _CASH_COLUMN = re.compile(r"^(valorisation|valeur|montant|solde|amount)\b")
 # Valeur affichée dans l'éditeur quand aucun domaine n'est imposé manuellement.
 AUTO_DOMAIN = "Auto"
 
-DEFAULT_STORE = Path.home() / ".market_screener" / "portefeuille.json"
+DEFAULT_STORE = data_dir() / "portefeuille.json"
 
 
 class PortfolioImportError(ValueError):

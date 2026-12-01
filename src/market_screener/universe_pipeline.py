@@ -49,6 +49,7 @@ import yfinance as yf
 from bs4 import BeautifulSoup
 
 from market_screener import pea
+from market_screener.paths import data_dir
 
 # --- Chemins (surchargeables par variable d'environnement, pour les tests) ------------
 
@@ -56,9 +57,9 @@ ENV_PATH = "PEA_UNIVERSE_DB"
 ENV_CACHE = "PEA_UNIVERSE_CACHE"
 ENV_TICKER_MAP = "PEA_TICKER_MAP"
 
-DEFAULT_DB = Path.home() / ".market_screener" / "pea_universe.db"
-DEFAULT_CACHE = Path.home() / ".market_screener" / "universe_cache"
-DEFAULT_TICKER_MAP = Path.home() / ".market_screener" / "ticker_map.json"
+DEFAULT_DB = data_dir() / "pea_universe.db"
+DEFAULT_CACHE = data_dir() / "universe_cache"
+DEFAULT_TICKER_MAP = data_dir() / "ticker_map.json"
 
 # --- Paramètres d'exécution -----------------------------------------------------------
 
@@ -807,19 +808,55 @@ COMPOSITION_HEADINGS = (
 )
 
 
+def _is_section_heading(node, rank: int) -> bool:
+    """En-tête de section de rang ≤ ``rank`` (fin de section courante).
+
+    Gère l'ancien HTML (balises ``<h2>``-``<h4>`` en frères directs) et le
+    nouveau rendu Parsoid de Wikipédia : l'en-tête est enveloppé dans
+    ``<div class="mw-heading mw-headingN">`` et le contenu de la section est
+    dans les frères de ce div.
+    """
+    if node.name in ("h2", "h3", "h4"):
+        return int(node.name[1]) <= rank
+    for css_class in node.get("class") or []:
+        if isinstance(css_class, str):
+            match = re.search(r"mw-heading(\d)", css_class)
+            if match:
+                return int(match.group(1)) <= rank
+    return False
+
+
 def _composition_slice(html: str) -> str | None:
-    """Fragment de page depuis l'en-tête « Composition » jusqu'au prochain H2-H4."""
+    """Fragment de page de la section « Composition ».
+
+    Depuis l'en-tête reconnu jusqu'au prochain en-tête de **même rang ou
+    supérieur** : les sous-sections (« Composition actuelle », « Bedrijven in
+    index »…) font partie de la section. Si plusieurs en-têtes matchent, le
+    premier fragment contenant une table HTML est préféré.
+    """
     soup = BeautifulSoup(html, "html.parser")
+    candidates: list[str] = []
     for tag in soup.find_all(re.compile(r"^h[2-4]$")):
         title = tag.get_text(" ", strip=True).casefold()
-        if any(heading in title for heading in COMPOSITION_HEADINGS):
-            parts: list[str] = []
-            for sibling in tag.find_next_siblings():
-                if sibling.name in ("h2", "h3", "h4"):
-                    break
-                parts.append(str(sibling))
-            return "".join(parts)
-    return None
+        if not any(heading in title for heading in COMPOSITION_HEADINGS):
+            continue
+        rank = int(tag.name[1])
+        anchor = tag.find_parent("div", class_=re.compile(r"mw-heading")) or tag
+        parts: list[str] = []
+        for sibling in anchor.find_next_siblings():
+            if _is_section_heading(sibling, rank):
+                break
+            parts.append(str(sibling))
+        candidates.append("".join(parts))
+    for fragment in candidates:
+        if "<table" in fragment:
+            return fragment
+    if not candidates:
+        return None
+    # Sans table (composition en liste), le fragment le plus fourni en
+    # éléments de liste est le plus porteur (BEL 20 : « Bedrijven in index »
+    # plutôt que l'intro « Samenstelling »).
+    return max(candidates, key=lambda fragment: fragment.count("<li"))
 
 
 def _looks_like_name(text: str) -> bool:
@@ -846,15 +883,21 @@ def _list_items(fragment: str) -> list[str]:
 
 
 def _fetch_wiki(url: str) -> tuple[list[pd.DataFrame], list[str]]:
-    """Page Wikipédia : tables HTML + éléments de liste de la composition."""
+    """Page Wikipédia : tables HTML + éléments de liste de la composition.
+
+    Les ``<li>`` ne sont collectés que dans la section de composition : sur
+    la page entière ils ramasseraient les navboxes et liens de navigation
+    (centaines de « valeurs » factices sur certaines pages).
+    """
     response = requests.get(
         url, timeout=WIKI_TIMEOUT, headers={"User-Agent": USER_AGENT}
     )
     response.raise_for_status()
     html = response.text
-    fragment = _composition_slice(html) or html
-    tables = pd.read_html(StringIO(fragment)) if "<table" in fragment else []
-    items = _list_items(fragment)
+    fragment = _composition_slice(html)
+    target = fragment if fragment is not None else html
+    tables = pd.read_html(StringIO(target)) if "<table" in target else []
+    items = _list_items(fragment) if fragment is not None else []
     return tables, items
 
 
@@ -898,6 +941,12 @@ def _col_index(columns: list[object], candidates: tuple[str, ...]) -> int | None
     for candidate in candidates:
         if candidate in normed:
             return normed.index(candidate)
+    # Repli sur le mot entier : « Ticker symbol » doit matcher « ticker ».
+    for candidate in candidates:
+        pattern = re.compile(rf"\b{re.escape(candidate)}\b")
+        for position, column in enumerate(normed):
+            if pattern.search(column):
+                return position
     return None
 
 

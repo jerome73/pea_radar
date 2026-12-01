@@ -12,7 +12,8 @@ Guide pour Claude Code (et les contributeurs) sur le projet **PEA Radar**
    yfinance. Pas d'autre API, pas de scraping. Aucune clé n'est obligatoire.
 3. **Clés d'API** : uniquement via variables d'environnement ou
    `.streamlit/secrets.toml` (déjà ignoré par git). Jamais journalisées, jamais
-   affichées dans l'UI, jamais stockées dans `~/.market_screener/state.db`.
+   affichées dans l'UI, jamais stockées dans `state.db` (dossier de données,
+   `paths.py`).
 4. **Qualité** : code conforme PEP 8, vérifié par `ruff` (lint + format). Tout code doit
    passer `ruff check` et `ruff format --check` avant d'être commité.
 
@@ -40,6 +41,9 @@ ruff check .                # lint
 ruff check . --fix          # corrections automatiques
 ruff format .               # formatage
 ruff format --check .       # vérification sans modifier (CI)
+
+# Application macOS (.app + .dmg, macOS uniquement)
+./scripts/build_dmg.sh      # → packaging/dist/PEA Radar.dmg
 ```
 
 Avant de considérer une tâche terminée : `ruff check . && ruff format --check . && pytest`.
@@ -95,6 +99,8 @@ src/market_screener/
 │   ├── frankfurter.py# Secours : change vers l'euro, sans clé
 │   └── googlenews.py # Flux RSS Google Actualités, gratuit (alertes only)
 ├── db.py             # SQLite : cache, budget, santé, alertes, portefeuilles, état
+├── paths.py          # Dossier de données : PEA_RADAR_DATA_DIR (app) ou ~/.market_screener (dev)
+├── data_reset.py     # Réinitialisation des données locales (efface les fichiers connus)
 ├── cache_policy.py   # Durées de cache, en un seul endroit
 ├── analysis.py       # Verdicts par horizon et avis portefeuille : règles pures
 ├── allocation.py     # Domaines, ventilation, absents, profil et toile d'araignée (logique pure)
@@ -102,11 +108,12 @@ src/market_screener/
 ├── screening.py      # Score composite et séparation renforcement / découverte
 ├── alerts.py         # Détection d'alertes : mots-clés, créneaux, scan (logique pure)
 ├── alerts_view.py    # Page « Alertes PEA » : lu/non-lu, actualisation manuelle
-├── about_view.py     # Biographie pleine page, sans duplication du mode d'emploi
+├── about_view.py     # Biographie, section « Données locales » + reset à double confirmation
 ├── docs_view.py      # Documentation intégrée, générée depuis les constantes du code
 ├── home_view.py      # Page d'accueil : présentation, points de départ, 3 CTA
 ├── ideas_view.py     # Vue « Idées PEA » : classement contrôlé par l'utilisateur
 ├── universe.py       # Base de l'univers PEA : périmètres, préselection, cache
+├── universe_build.py # Build automatique de l'univers au 1er lancement (thread, garde anti-doublon)
 ├── universe_pipeline.py # Construction de l'univers : Wikipédia, yfinance, CSV iShares
 ├── universe_view.py  # Page « Univers PEA » : préréglages, marché, actualisation
 ├── section_bg.py     # Fonds partagés en data URI : sections (Accueil/À propos) + sidebar
@@ -132,9 +139,16 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
 - Budget journalier : 800 requêtes Finnhub / 700 Twelve Data, dont 15 % réservés
   aux actions manuelles. Un fournisseur en échec est mis en pause ; une valeur
   expirée peut être servie (« dernière valeur connue ») plutôt que de bloquer l'UI.
-- SQLite (`~/.market_screener/state.db`, surchargeable par `MARKET_SCREENER_DB`)
-  est la source de vérité des portefeuilles. Le vieux `portefeuille.json` sert
-  uniquement à la migration initiale, puis est copié en `.json.backup`.
+- Le dossier de données central est `paths.data_dir()` : env `PEA_RADAR_DATA_DIR`
+  (fixée par le lanceur du bundle sur `~/Library/Application Support/PEA Radar`),
+  sinon `~/.market_screener` (dev). Tous les chemins par défaut y passent
+  (`state.db`, `portefeuille.json`, `pea_universe.db`, `universe_cache/`,
+  `ticker_map.json`) ; les env par-fichier (`MARKET_SCREENER_DB`,
+  `PEA_UNIVERSE_DB`, `PEA_UNIVERSE_CACHE`, `PEA_TICKER_MAP`) restent
+  prioritaires (tests).
+- SQLite (`state.db` du dossier de données) est la source de vérité des
+  portefeuilles. Le vieux `portefeuille.json` sert uniquement à la migration
+  initiale, puis est copié en `.json.backup`.
 - L'éligibilité PEA dépend du siège statutaire, pas de la place de cotation ; les
   ETF passent par une liste blanche manuelle (`pea.ETF_ALLOWLIST`).
 
@@ -166,11 +180,31 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
 
 ## Univers PEA (pipeline 100 % gratuit)
 
-- `universe_pipeline.py` construit la base `~/.market_screener/pea_universe.db`
-  sans clé d'API : indices lus sur Wikipédia (pandas `read_html` + lxml), tickers
-  vérifiés par lots via `providers/yfinance.py`, positions des ETF iShares
-  fournies en CSV (`--holdings-csv`). CLI : `scripts/build_pea_universe.py`
-  (cadence 24 h, `--force-refresh` pour forcer).
+- `universe_pipeline.py` construit la base `pea_universe.db` du dossier de
+  données sans clé d'API : indices lus sur Wikipédia (pandas `read_html` +
+  lxml), tickers vérifiés par lots via `providers/yfinance.py`, positions des
+  ETF iShares fournies en CSV (`--holdings-csv`). CLI :
+  `scripts/build_pea_universe.py` (cadence 24 h, `--force-refresh` pour forcer).
+- Piège Wikipédia (rendu Parsoid, 2024+) : l'en-tête de section est enveloppé
+  dans `<div class="mw-heading mw-headingN">` et le contenu de la section est
+  dans les **frères** de ce div, pas dans ceux de la balise `<hN>`.
+  `_composition_slice()` remonte donc au div parent et s'arrête au prochain
+  en-tête de **même rang ou supérieur** (les sous-sections « Composition
+  actuelle » etc. restent dans le slice). Si aucun fragment ne contient de
+  table (composition en `<ul>`), le fragment avec le plus de `<li>` l'emporte.
+  Les `<li>` ne sont collectés que dans la section de composition (sur la page
+  entière ils ramasseraient les navboxes). `_col_index()` fait un 2e passage sur
+  le mot entier (« Ticker symbol » matche « ticker »).
+- `universe_build.py` : si `pea_universe.db` est absent (première installation),
+  le pipeline tourne en arrière-plan (thread daemon) au 1er lancement, appelé
+  depuis `app.main()` après `maybe_auto_scan()` ; un seul build par processus
+  (Streamlit relance le script à chaque interaction). `universe_view.py`
+  affiche le bandeau « 🏗️ en construction » et borne le bouton manuel pendant
+  le build.
+- `data_reset.py` + page À propos : « 🧹 Réinitialiser les données » ouvre un
+  `st.dialog` (inventaire des pertes + ce qui n'est pas touché), double
+  confirmation (« Confirmer — effacer définitivement » / « Annuler ») ; un seul
+  clic n'efface rien.
 - Critères : siège statutaire dans l'UE/EEE (la cotation ne fait pas
   l'éligibilité), exclusion SIIC/REIT, SEK/DKK/NOK convertis en EUR,
   normalisation des tickers, `auto_adjust=True`, liquidité ≥ 150 k€/jour et
@@ -333,6 +367,49 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   en bas à droite, le contenu reste à gauche) et
   `section_bg.sidebar_background_css()` sur `[data-testid="stSidebar"]`
   (image sombre : le texte de la sidebar reste lisible sans voile).
+
+## Packaging macOS
+
+- `packaging/launcher.py` est le point d'entrée du bundle : le serveur
+  Streamlit tourne **in-process** dans un thread dédié (`bootstrap.run`
+  bloquant) et la fenêtre pywebview occupe le thread principal, terminé par
+  `os._exit(0)`. L'approche subprocess a été abandonnée : le subprocess est
+  invisible de l'analyse statique de py2app (rien n'est empaqueté) et aucun
+  interpréteur CLI du bundle n'est utilisable.
+- Pièges déjà contournés dans le lanceur, à ne pas « réparer » :
+  - le locale est forcé à `en_US.UTF-8` en tête de `main()` : l'applet
+    py2app restaure le locale d'origine (« C » au lancement Finder) après
+    `Py_Initialize`, sinon les ouvertures texte sans encoding (streamlit lit
+    les SVG) tombent sur ASCII → `UnicodeDecodeError` ;
+  - `bootstrap._set_up_signal_handler` est neutralisé (les signaux ne peuvent
+    pas s'installer hors du thread principal, occupé par la fenêtre) ;
+  - le flag `"global.developmentMode": False` est requis : dans le bundle,
+    `streamlit/` n'est pas sous `site-packages`, donc Streamlit se croirait en
+    mode développement et refuserait `server.port` ;
+  - `sys.path.insert(0, Resources/lib/python3.9)` prime sur `python39.zip`
+    pour que `market_screener` (et ses assets) soient de vrais fichiers du
+    disque, accessibles via `Path(__file__)`.
+  - l'env `PEA_RADAR_DATA_DIR` est posée en `setdefault` sur
+    `~/Library/Application Support/PEA Radar` : les données de l'app sont
+    isolées de la version dev (`~/.market_screener`), une installation démarre
+    vierge (portefeuille par défaut + univers auto-construit) et les données
+    survivent aux ré-installs/mises à jour. `setdefault` : une env externe
+    l'emporte (tests / debug).
+- `packaging/setup.py` : py2app avec `site_packages: True` + `includes`
+  explicites (streamlit, pandas, numpy, yfinance, altair, bs4, lxml, openpyxl,
+  xlrd, requests, market_screener) — l'analyse statique ne voit pas les imports
+  faits à l'exécution par `app.py`. Icône `.icns` optionnelle via
+  `PEA_RADAR_ICON`.
+- `scripts/build_dmg.sh` orchestre : pip (py2app, pywebview), icône SVG → icns
+  (qlmanage + sips + iconutil), `pip install --force-reinstall .` (l'install
+  editable `pip install -e .` n'est pas copiable par py2app ; `--force-reinstall`
+  sinon pip saute en silence), py2app, copie réelle de `src/market_screener`
+  dans le bundle, images de fond à la place où `branding.PROJECT_ROOT` résout
+  (`lib/`), copie du thème dans `Resources/.streamlit/`, `hdiutil create` avec
+  lien Applications. L'editable est restauré à la fin.
+- Le bundle n'est pas signé : après transfert, clic droit → « Ouvrir » pour
+  contourner Gatekeeper. Les clés API se placent dans
+  `~/.streamlit/secrets.toml` (lu par le bundle via le dossier global).
 
 ## Conventions
 

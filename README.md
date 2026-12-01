@@ -71,8 +71,11 @@ sont lus sur Wikipédia, les tickers vérifiés via yfinance et les positions de
 iShares fournies en CSV. Critères retenus : siège statutaire dans l'UE/EEE (la
 place de cotation ne suffit pas), exclusion des SIIC/REIT, devise convertie en
 euros (SEK, DKK, NOK) et liquidité minimale (150 k€ par jour, au moins 200
-jours). La base SQLite (`~/.market_screener/pea_universe.db`) est actualisée tous
-les 24 h, ou à la demande avec **🔄 Actualiser l'univers**. Trois préréglements
+jours). La base SQLite (`pea_universe.db` du dossier de données) est actualisée
+tous les 24 h, ou à la demande avec **🔄 Actualiser l'univers**. Si la base est
+absente (première installation), elle se **construit automatiquement** en
+arrière-plan au 1er lancement (quelques minutes, bandeau « 🏗️ en cours »). Trois
+préréglements
 (⚡ Démarrage rapide, 🇪🇺 Baseline ⭐, 🌍 Complet) et un marché personnalisé
 (« ✂️ Faire son marché ») définissent le périmètre, qui s'applique au classement
 des Idées PEA (« Univers : N valeurs »).
@@ -81,6 +84,41 @@ Chaque cours, historique ou jeu de données affiche sa provenance et son heure d
 récupération (« HH:MM » aujourd'hui, « JJ/MM HH:MM » sinon). Le bouton
 **Rafraîchir** force une nouvelle lecture ; les actualités et les alertes ont
 leur propre bouton.
+
+## 🍎 Application macOS (.app / .dmg)
+
+L'application peut être empaquetée en application native macOS : un bundle
+`.app` avec Python embarqué (py2app) qui démarre le serveur Streamlit en local
+et l'affiche dans une fenêtre WebKit (pywebview). Aucune installation de
+Python n'est nécessaire chez l'utilisateur.
+
+```bash
+./scripts/build_dmg.sh    # génère packaging/dist/PEA Radar.dmg
+```
+
+Ouvrir le .dmg puis glisser **PEA Radar** dans le dossier Applications. À
+premier lancement, l'app démarre le serveur local puis ouvre la fenêtre
+(fermer la fenêtre arrête le serveur).
+
+**Données de l'app** : elles sont isolées dans
+`~/Library/Application Support/PEA Radar/`, séparées de la version web
+(`~/.market_screener/`) — une installation démarre sur des données **vierges**
+(un seul portefeuille par défaut, l'univers se construit seul en arrière-plan),
+et vos données dev restent intactes. Les données de l'app sont **conservées aux
+ré-installations et mises à jour**. Pour repartir de zéro : page **👤 À propos**
+→ « 🧹 Réinitialiser les données » (double confirmation avec inventaire exact de
+ce qui est effacé et de ce qui ne l'est pas).
+
+Notes :
+
+- Le bundle n'est **pas signé** : si le .dmg est transféré (AirDrop, mail…),
+  macOS propose d'ouvrir via clic droit → « Ouvrir » (l'app n'est pas
+  identifiée comme approuvée).
+- Les clés API optionnelles se placent dans `~/.streamlit/secrets.toml`
+  (dossier global, lu par le bundle) ou dans l'environnement.
+- Le code source du bundle est consultable dans
+  `PEA Radar.app/Contents/Resources/lib/python3.9/` (le reste, pur-Python,
+  est compilé dans `Contents/Resources/lib/python39.zip`).
 
 ## 🗂️ Portefeuilles
 
@@ -169,8 +207,8 @@ classement » précède toute proposition. Suggestion indicative, pas un conseil
 investissement.
 
 Les portefeuilles virtuels et aléatoires disposent d'un journal quotidien (valeur,
-investi, plus-value). L'ancien fichier `~/.market_screener/portefeuille.json` est
-migré une seule fois vers `principal` et conservé en `.json.backup`.
+investi, plus-value). L'ancien fichier `portefeuille.json` (dossier de données)
+est migré une seule fois vers `principal` et conservé en `.json.backup`.
 
 ## 📖 Mode d'emploi
 
@@ -217,8 +255,12 @@ la consommation journalière (Finnhub : 800 requêtes/jour, Twelve Data : 700) e
 permet de tester les sources à la demande. Une source non configurée ou en échec
 est simplement ignorée : le reste de l'application continue de fonctionner.
 
-Le cache persistant, l'état des fournisseurs et les portefeuilles sont stockés dans
-`~/.market_screener/state.db` (aucune clé n'y est sauvegardée).
+Le cache persistant, l'état des fournisseurs et les portefeuilles sont stockés
+dans le **dossier de données** (`state.db`, `pea_universe.db`…) : par défaut
+`~/.market_screener/` en dev, `~/Library/Application Support/PEA Radar/` dans
+l'app native macOS (env `PEA_RADAR_DATA_DIR` du lanceur). Surchargeable pour les
+tests via `MARKET_SCREENER_DB` / `PEA_UNIVERSE_DB`. Aucune clé d'API n'y est
+sauvegardée.
 
 ## Développement
 
@@ -250,7 +292,9 @@ market-screener/
 │   ├── home_view.py       # Page d'accueil (logo, présentation, points de départ)
 │   ├── ideas_view.py      # Page « Idées PEA »
 │   ├── navigation.py      # Navigation entre les vues
+│   ├── paths.py           # Dossier de données (PEA_RADAR_DATA_DIR, défaut ~/.market_screener)
 │   ├── pea.py             # Univers PEA et éligibilité (siège UE/EEE)
+│   ├── data_reset.py      # Réinitialisation des données locales (page À propos)
 │   ├── portfolio.py       # Portefeuilles, import, budget, tirage, valorisation
 │   ├── portfolio_store.py # Registre des portefeuilles, migration, session, snapshots
 │   ├── portfolio_view.py  # Pages portefeuille (sélecteur, synthèse, édition, import)
@@ -260,10 +304,13 @@ market-screener/
 │   ├── section_bg.py      # Fond de section partagé (image en data URI)
 │   ├── sources_view.py    # Panneau Sources & quotas
 │   ├── universe.py        # Base de l'univers PEA : lecture, périmètres, cache
+│   ├── universe_build.py  # Build automatique de l'univers au 1er lancement
 │   ├── universe_pipeline.py # Construction de l'univers (Wikipédia, yfinance, CSV)
 │   ├── universe_view.py   # Page « Univers PEA » (préréglages, actualisation)
 │   └── watchlist.py       # Liste de suivi (persistée dans l'URL)
 ├── scripts/build_pea_universe.py  # Maintenance de l'univers (CLI, 24 h / --force-refresh)
+├── scripts/build_dmg.sh           # Bundle macOS .app + .dmg (py2app + pywebview)
+├── packaging/                     # Lanceur pywebview et config py2app
 ├── tests/                 # Tests pytest
 ├── cristal-parapente-ia.png # Fond des pages Accueil et « À propos de l'auteur »
 ├── reseau-neurones.png      # Fond de la barre latérale

@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from market_screener import alerts as alerts_logic
-from market_screener import db, portfolio_store
+from market_screener import db, portfolio_store, universe_build
 from market_screener.about_view import render_about_page
 from market_screener.alerts_view import render_alerts_page
 from market_screener.analysis import (
@@ -680,6 +680,8 @@ def main() -> None:
     portfolio_store.ensure_portfolios()
     configure_sources()
     maybe_auto_scan()
+    # 1re installation (univers absent) : build automatique en arrière-plan.
+    universe_build.maybe_start_build()
 
     sidebar_css = sidebar_background_css()
     if sidebar_css is not None:

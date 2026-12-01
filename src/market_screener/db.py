@@ -1,8 +1,9 @@
 """État persistant local : cache des fournisseurs, budget et santé.
 
-Base SQLite unique (``~/.market_screener/state.db``), partagée avec les futurs
-historiques de scores et alertes. Aucune donnée sensible n'y est stockée : ni
-clé d'API, ni identifiant de compte.
+Base SQLite unique (``state.db`` dans le dossier de données, voir
+:mod:`market_screener.paths`), partagée avec les futurs historiques de
+scores et alertes. Aucune donnée sensible n'y est stockée : ni clé d'API,
+ni identifiant de compte.
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PATH = Path.home() / ".market_screener" / "state.db"
+from market_screener.paths import data_dir
+
+DEFAULT_PATH = data_dir() / "state.db"
 ENV_PATH = "MARKET_SCREENER_DB"
 
 _SCHEMA = """

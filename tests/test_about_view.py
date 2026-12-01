@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from market_screener import branding
+from market_screener import about_view, branding, paths
 
 _SCRIPT = """
 import streamlit as st
@@ -63,3 +63,44 @@ st.caption("view=" + current_view())
     assert len(link) == 1
     link[0].click().run()
     assert "view=about" in [caption.value for caption in at.caption]
+
+
+def test_about_page_shows_data_section(tmp_path, monkeypatch):
+    monkeypatch.setenv(paths.ENV_DATA_DIR, str(tmp_path / "PEA Radar"))
+    at = _run()
+
+    assert not [error.value for error in at.exception]
+    assert about_view.RESET_OPEN_KEY in [item.key for item in at.button]
+    captions = "\n".join(caption.value for caption in at.caption)
+    assert "Dossier de données" in captions
+
+
+def test_about_reset_confirm_wipes_data(tmp_path, monkeypatch):
+    target = tmp_path / "PEA Radar"
+    target.mkdir()
+    (target / "state.db").write_text("données")
+    (target / "pea_universe.db").write_text("données")
+    monkeypatch.setenv(paths.ENV_DATA_DIR, str(target))
+
+    at = _run()
+    at.button(key=about_view.RESET_OPEN_KEY).click().run()
+    assert any(b.key == about_view.RESET_CONFIRM_KEY for b in at.button)
+    at.button(key=about_view.RESET_CONFIRM_KEY).click().run()
+
+    assert not (target / "state.db").exists()
+    assert not (target / "pea_universe.db").exists()
+    success = "\n".join(item.value for item in at.success)
+    assert "réinitialisées" in success
+
+
+def test_about_reset_cancel_keeps_data(tmp_path, monkeypatch):
+    target = tmp_path / "PEA Radar"
+    target.mkdir()
+    (target / "state.db").write_text("données")
+    monkeypatch.setenv(paths.ENV_DATA_DIR, str(target))
+
+    at = _run()
+    at.button(key=about_view.RESET_OPEN_KEY).click().run()
+    at.button(key=about_view.RESET_CANCEL_KEY).click().run()
+
+    assert (target / "state.db").exists()

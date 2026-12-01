@@ -235,6 +235,124 @@ def test_names_with_sector_separator() -> None:
     assert sector == "Consommation"
 
 
+# --- Section de composition (HTML Wikipédia)
+
+_PARSOID_PAGE = """
+<html><body>
+<div class="mw-heading mw-heading2"><h2>Composition</h2>
+<span class="mw-editsection">[modifier]</span></div>
+<section>
+<p>Introduction de la section.</p>
+<div class="mw-heading mw-heading3"><h3>Composition actuelle</h3></div>
+<section>
+<table><tr><th>Société</th><th>Mnémo</th></tr>
+<tr><td>LVMH</td><td>MC</td></tr><tr><td>Air Liquide</td><td>AI</td></tr></table>
+</section>
+</section>
+<div class="mw-heading mw-heading2"><h2>Détention étrangère</h2></div>
+<section><p>Autre chose.</p></section>
+</body></html>
+"""
+
+
+def test_composition_slice_parsoid_subsection_table() -> None:
+    """Le rendu Parsoid enveloppe l'en-tête dans un div : la table de la
+    sous-section « Composition actuelle » (H3) doit rester dans le slice."""
+    fragment = up._composition_slice(_PARSOID_PAGE)
+    assert fragment is not None
+    assert "<table" in fragment
+    assert "LVMH" in fragment
+    assert "Détention étrangère" not in fragment
+
+
+def test_composition_slice_prefers_fragment_with_table() -> None:
+    page = (
+        "<h2>Composition</h2><p>intro sans table</p>"
+        "<h3>Composition actuelle</h3>"
+        "<table><tr><td>A</td></tr></table>"
+        "<h2>Autre</h2><p>fin</p>"
+    )
+    fragment = up._composition_slice(page)
+    assert fragment is not None
+    assert "<table" in fragment
+
+
+def test_composition_slice_legacy_flat_html() -> None:
+    """Ancien HTML (h2/h3 en frères directs) : le slice couvre les H3 enfants."""
+    page = (
+        "<h2>Composition</h2><p>intro</p>"
+        "<h3>Composition actuelle</h3>"
+        "<table><tr><td>B</td></tr></table>"
+        "<h2>Historique</h2><p>fin</p>"
+    )
+    fragment = up._composition_slice(page)
+    assert fragment is not None
+    assert "Composition actuelle" in fragment
+    assert "Historique" not in fragment
+
+
+def test_col_index_word_boundary() -> None:
+    """« Ticker symbol » (AEX) doit matcher le candidat « ticker »."""
+    assert up._col_index(["Company", "Sector", "Ticker symbol"], ("ticker",)) == 2
+    assert up._col_index(["Poids indiciel", "Secteur"], ("secteur",)) == 1
+
+
+def test_composition_slice_prefers_richest_list_without_table() -> None:
+    """Sans table, le fragment avec le plus de <li> l'emporte sur l'intro."""
+    page = (
+        "<h2>Samenstelling</h2><p>Intro sans liste.</p>"
+        "<h2>Bedrijven in index</h2>"
+        "<ul><li>A</li><li>B</li><li>C</li></ul>"
+        "<h2>Koersverloop</h2><p>fin</p>"
+    )
+    fragment = up._composition_slice(page)
+    assert fragment is not None
+    assert fragment.count("<li") == 3
+    assert "Koersverloop" not in fragment
+
+
+def test_fetch_wiki_items_scoped_to_composition_section(monkeypatch) -> None:
+    page = (
+        "<html><body>"
+        '<ul id="navbox"><li>Forside</li><li>Kategorier</li><li>Opret konto</li></ul>'
+        "<h2>Composition</h2><ul><li>Novo Nordisk B</li><li>DSV</li></ul>"
+        "</body></html>"
+    )
+
+    class FakeResponse:
+        text = page
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr(up.requests, "get", lambda *a, **k: FakeResponse())
+
+    tables, items = up._fetch_wiki("https://exemple.wikipedia.org/wiki/Indice")
+    assert tables == []
+    assert items == ["Novo Nordisk B", "DSV"]
+
+
+def test_fetch_wiki_without_composition_section_has_no_items(monkeypatch) -> None:
+    """Sans section de composition, les <li> de la page (navboxes) sont ignorés."""
+    page = (
+        "<html><body>"
+        "<ul><li>Forside</li><li>Kategorier</li><li>Opret konto</li></ul>"
+        "</body></html>"
+    )
+
+    class FakeResponse:
+        text = page
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr(up.requests, "get", lambda *a, **k: FakeResponse())
+
+    tables, items = up._fetch_wiki("https://exemple.wikipedia.org/wiki/SansSection")
+    assert tables == []
+    assert items == []
+
+
 def test_history_stats_with_fx() -> None:
     frame = _fake_history(("VOLV-B.ST",), days=250, turnover=100_000)
     days, turnover = up._history_stats(frame, "VOLV-B.ST", "SEK", {"SEK": 0.09})
