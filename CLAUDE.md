@@ -159,6 +159,10 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   `strong_positive` / `positive`, planification `SCAN_HOURS = (8, 12, 16)`
   (heure locale) et scan parallèle par ticker avec `fetcher` injectable.
   **AK / augmentation de capital = négatif fort**. Signaux modérés opt-in.
+  Garde-fou de négation : un mot-clé précédé (fenêtre 15 caractères) de
+  `pas / aucun / sans / ni / no / non / rejet / démenti / déboulonné / échec`
+  est annulé (« rejet de la mise en garde » n'alerte plus) ; la négation après
+  le mot-clé n'est pas gérée.
 - Le scan agrège **toutes** les sources NEWS disponibles via
   `registry.fetch_all()` (yfinance + Finnhub si clé + Google News RSS), et non
   la chaîne de secours. Déduplication par titre normalisé, dans le flux et en
@@ -167,7 +171,23 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
 - Cycles de lecture : `read_at IS NULL` = non lue ; bouton « Lu » ou « Tout
   marquer lu ». Badges sidebar 🔴 (négatives) et 🟢 (positives), disjoints,
   masqués sur la page Alertes et à zéro non lu. Purge des lues après 30 jours,
-  les non lues restent. `app_state` conserve `alerts.last_scan`.
+  les non lues restent. `app_state` conserve `alerts.last_scan` et
+  `alerts.last_scan_stats` (bilan du dernier scan : articles analysés,
+  alertes, sources, erreurs) — c'est ce qui rend l'auto-scan lisible sur la
+  page Alertes au lieu d'être avale en silence.
+- Pièges de précision (vérifiés sur le réel, 12/2026) :
+  - Google News cherche le nom en quotes : avec un nom générique (« Orange »)
+    il ramène des articles sans rapport (commune, patronyme, autre secteur,
+    chaîne TV « Orange Actualités »). `googlenews.py` combine donc nom **et**
+    ticker dans la requête (`"Orange" OR "OR.PA" when:3d`) ;
+  - le filtre d'entité `providers.types.title_mentions_entity` est appliqué
+    au niveau `run_scan` sur les articles de **toutes** les sources (yfinance
+    confondus, qui associent mal les noms génériques) : le ticker suffit où
+    qu'il soit dans le titre ; le nom doit apparaître, hors suffixe
+    « - Éditeur », dans un segment (découpage sur « - ») qui contient
+    **d'autres mots** — un segment « Orange » seul (chaîne TV, branding de
+    sites sportifs répété) ne suffit pas ; sans nom (ticker seul), le filtre
+    ne s'applique pas ;
 - L'auto-scan ne tourne que si l'application est ouverte (pas de rattrapage
   des créneaux manqués) ; le bouton « Actualiser » force un scan. Le paramètre
   `slot` dans la clé de cache force une nouvelle lecture par créneau.
@@ -262,7 +282,11 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   `PortfolioSummary.holdings_value` + `cash` donnent `total_value` affiché (sidebar,
   détail, journal) ; poids et variation du jour restent sur les titres seuls.
   `pf.extract_cash()` lit les lignes « Espèces / Liquidités / Solde / Cash » des
-  exports (montant modifiable avant création). Le budget aléatoire reste un
+  exports (montant modifiable avant création) ; il renvoie toujours un **float**
+  (`0.0` sans ligne) : un int ferait lever `StreamlitMixedNumericTypesError`
+  par `st.number_input` (step en float) et bloquerait l'import.
+  `parse_number()` gère les décimales `.` ou `,` (4 formats, voir tests).
+  Le budget aléatoire reste un
   plafond de tirage, libellé « reste à investir », distinct des espèces.
 - Les espèces suivent le même cycle que les lignes : `CASH_DRAFT_KEY` /
   `CASH_SOURCE_KEY` / `CASH_VERSION_KEY`, `pf.diff_cash()`, puis

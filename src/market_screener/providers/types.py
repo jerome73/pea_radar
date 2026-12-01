@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -185,6 +186,40 @@ def parse_iso_datetime(value: Any) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+def compact_text(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation : comparaison de noms robuste."""
+    text = unicodedata.normalize("NFD", text.casefold())
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]", "", text)
+
+
+def title_mentions_entity(title: str, symbol: str, name: str) -> bool:
+    """Le titre cite-t-il réellement la société (et non un homonyme) ?
+
+    Un nom générique (« Orange », « Total ») ramène des articles sans
+    rapport : commune, patronyme, chaîne TV, autre secteur. Règle : le
+    ticker suffit où qu'il soit dans le titre ; le nom doit apparaître,
+    dans le titre hors suffixe « - Éditeur », dans un segment (découpage
+    sur « - ») qui contient **d'autres mots** — un segment « Orange » à
+    lui seul (le nom de la chaîne TV, répété dans le branding des sites
+    sportifs) ne suffit pas. Sans nom (portefeuille tenu par ticker seul),
+    rien à vérifier : on retient.
+    """
+    if not name or name.casefold() == symbol.casefold():
+        return True
+    if symbol and symbol.casefold() in title.casefold():
+        return True
+    compact_name = compact_text(name)
+    if len(compact_name) < 3:
+        return False
+    base = title.rpartition(" - ")[0] or title
+    for segment in base.split(" - "):
+        compact = compact_text(segment)
+        if compact != compact_name and compact_name in compact:
+            return True
+    return False
 
 
 def parse_timestamp(value: Any) -> datetime | None:

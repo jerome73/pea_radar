@@ -2414,7 +2414,7 @@ def render_import_page() -> None:
         "Espèces importées (€)",
         min_value=0.0,
         step=10.0,
-        value=pf.extract_cash(table, mapping),
+        value=float(pf.extract_cash(table, mapping)),
         help=(
             "Montant lu dans les lignes « Espèces / Liquidités / Solde / Cash » "
             "de l'export ; modifiable avant l'import."

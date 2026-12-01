@@ -13,6 +13,7 @@ décision sont conservés et affichés dans l'interface (« Pourquoi »).
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +22,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from market_screener import db
-from market_screener.providers.types import parse_iso_datetime
+from market_screener.providers.types import (
+    parse_iso_datetime,
+    title_mentions_entity,
+)
 
 STRONG_NEGATIVE = "strong_negative"
 NEGATIVE = "negative"
@@ -41,6 +45,7 @@ FIRST_SCAN_HOURS = 24
 OVERLAP_HOURS = 1
 
 LAST_SCAN_KEY = "alerts.last_scan"
+LAST_SCAN_STATS_KEY = "alerts.last_scan_stats"
 SCAN_NEWS_COUNT = 20
 NEWS_WINDOW = "3d"
 
@@ -69,6 +74,7 @@ class ScanResult:
     inserted: int
     sources: tuple[str, ...]
     errors: tuple[str, ...]
+    articles: int
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,25 @@ _POSITIVE_MODERATE = (
 )
 
 
+# Marqueurs de négation juste avant le mot-clé (« rejet de la mise en garde »,
+# « aucune condamnation », « no profit warning »…). Une occurrence de mot-clé
+# précédée de l'un de ces marqueurs (fenêtre de 15 caractères) est annulée ;
+# la règle ne déclenche que si au moins une occurrence non négative subsiste.
+# (La négation *après* le mot-clé, « mise en garde rejetée », n'est pas gérée.)
+_NEGATION_WINDOW = 15
+_NEGATION_PATTERN = re.compile(
+    r"(?<!\w)(pas|aucun|aucune|aucuns|aucunes|sans|ni|no|non|rejet"
+    r"|rejetée?|démenti?|déboulonné?|échec)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _is_negated(text: str, start: int) -> bool:
+    """Vrai si un marqueur de négation précède la position ``start``."""
+    window = text[max(0, start - _NEGATION_WINDOW) : start]
+    return _NEGATION_PATTERN.search(window) is not None
+
+
 def _rules(
     severity: str, labels: Sequence[str], *, case_sensitive: bool = False
 ) -> tuple[_Rule, ...]:
@@ -217,7 +242,12 @@ def classify(
     text = " ".join(part for part in (title, summary or "") if part)
     matches: dict[str, list[str]] = {severity: [] for severity in ALL_SEVERITIES}
     for rule in _RULES:
-        if rule.pattern.search(text):
+        occurrences = [
+            match
+            for match in rule.pattern.finditer(text)
+            if not _is_negated(text, match.start())
+        ]
+        if occurrences:
             matches[rule.severity].append(rule.label)
 
     for severity in (STRONG_NEGATIVE, STRONG_POSITIVE):
@@ -284,6 +314,22 @@ def last_scan() -> datetime | None:
     return parse_iso_datetime(raw) if raw else None
 
 
+def last_scan_stats() -> dict[str, Any] | None:
+    """Bilan du dernier scan (articles analysés, alertes, sources, erreurs).
+
+    Persistance par :func:`run_scan` : le scan automatique (page non ouverte)
+    devient ainsi lisible depuis la page Alertes au lieu d'être avale en silence.
+    """
+    raw = db.state_get(LAST_SCAN_STATS_KEY)
+    if not raw:
+        return None
+    try:
+        stats = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return stats if isinstance(stats, dict) else None
+
+
 # --- Exécution d'un scan ------------------------------------------------------
 
 
@@ -326,7 +372,7 @@ def run_scan(
                 force=force,
             )
 
-    def scan_symbol(symbol: str) -> tuple[int, list[str], str]:
+    def scan_symbol(symbol: str) -> tuple[int, list[str], str, int]:
         label = (names or {}).get(symbol, "")
         try:
             entry = fetcher(
@@ -335,12 +381,13 @@ def run_scan(
                 {"count": SCAN_NEWS_COUNT, "when": NEWS_WINDOW, "slot": slot},
             )
         except Exception as exc:  # noqa: BLE001 - un titre ne bloque pas le scan
-            return 0, [f"{symbol} : {exc}"], ""
+            return 0, [f"{symbol} : {exc}"], "", 0
         articles = getattr(entry, "value", entry) or []
         if not isinstance(articles, (list, tuple)):
-            return 0, [], ""
+            return 0, [], "", 0
         source = str(getattr(entry, "source", "") or "")
         inserted = 0
+        analyzed = 0
         for article in articles:
             published = getattr(article, "published_at", None)
             if published is not None:
@@ -354,6 +401,11 @@ def run_scan(
             title = getattr(article, "title", "")
             if not title:
                 continue
+            # Toutes sources confondues (yfinance associe mal les noms
+            # génériques) : le titre doit citer la société, pas un homonyme.
+            if not title_mentions_entity(title, symbol, label):
+                continue
+            analyzed += 1
             verdict = classify(
                 title,
                 getattr(article, "summary", None),
@@ -375,18 +427,32 @@ def run_scan(
                 created_at=moment,
             ):
                 inserted += 1
-        return inserted, [], source
+        return inserted, [], source, analyzed
 
     targets = [s.strip().upper() for s in symbols if s and s.strip()]
-    results: list[tuple[int, list[str], str]] = []
+    results: list[tuple[int, list[str], str, int]] = []
     if targets:
         with ThreadPoolExecutor(max_workers=max(1, max_workers)) as executor:
             results = list(executor.map(scan_symbol, targets))
 
     db.state_set(LAST_SCAN_KEY, moment.astimezone(timezone.utc).isoformat())
+    db.state_set(
+        LAST_SCAN_STATS_KEY,
+        json.dumps(
+            {
+                "at": moment.astimezone(timezone.utc).isoformat(),
+                "inserted": sum(result[0] for result in results),
+                "articles": sum(result[3] for result in results),
+                "sources": sorted({result[2] for result in results if result[2]}),
+                "errors": [error for result in results for error in result[1]],
+            },
+            ensure_ascii=False,
+        ),
+    )
     db.alert_prune()
     return ScanResult(
         inserted=sum(result[0] for result in results),
         sources=tuple(sorted({result[2] for result in results if result[2]})),
         errors=tuple(error for result in results for error in result[1]),
+        articles=sum(result[3] for result in results),
     )

@@ -5,10 +5,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
+
 from market_screener import alerts, db
 from market_screener.providers import config, googlenews, registry
 from market_screener.providers.base import Capability, Sourced
-from market_screener.providers.types import NewsArticle
+from market_screener.providers.types import NewsArticle, title_mentions_entity
 
 _RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel>
@@ -83,6 +85,23 @@ def test_word_boundaries_avoid_partial_matches():
     assert alerts.classify("Une société opaque") is None
     assert alerts.classify("Le mot sanctionné est innocent") is None
     assert alerts.classify("Uneamination") is None
+
+
+def test_negated_keyword_does_not_trigger():
+    """Un mot-clé précédé d'un marqueur de négation est annulé."""
+    assert alerts.classify("Rejet de la mise en garde de LVMH") is None
+    assert alerts.classify("Aucune condamnation pour le groupe") is None
+    assert alerts.classify("No profit warning this quarter") is None
+    assert alerts.classify("Échec de l'OPA sur le groupe") is None
+
+
+def test_negation_only_cancels_its_own_keyword():
+    verdict = alerts.classify("Pas de faillite, mais condamnation définitive")
+
+    assert verdict is not None
+    assert verdict.severity == alerts.STRONG_NEGATIVE
+    assert "condamnation" in verdict.keywords
+    assert "faillite" not in verdict.keywords
 
 
 def test_negative_priority_over_positive_and_summary_is_analysed():
@@ -207,12 +226,81 @@ def test_run_scan_inserts_and_persists_last_scan():
 
     assert result.inserted == 1
     assert result.sources == ("yfinance + googlenews",)
+    assert result.articles == 1
     assert calls[0][0] == "AI.PA" and calls[0][1] == "Air Liquide"
     assert "slot" in calls[0][2] and calls[0][2]["when"] == "3d"
     row = db.alert_list()[0]
     assert row["severity"] == alerts.STRONG_NEGATIVE
     assert "profit warning" in row["keywords"]
     assert alerts.last_scan() == moment
+    stats = alerts.last_scan_stats()
+    assert stats["inserted"] == 1
+    assert stats["articles"] == 1
+    assert stats["errors"] == []
+
+
+def test_run_scan_persists_error_stats():
+    moment = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+    def fetcher(symbol, name, params):
+        raise RuntimeError("source indisponible")
+
+    alerts.run_scan(["AI.PA"], fetcher=fetcher, now=moment)
+
+    stats = alerts.last_scan_stats()
+    assert stats["inserted"] == 0
+    assert stats["articles"] == 0
+    assert stats["errors"] and "source indisponible" in stats["errors"][0]
+
+
+def test_run_scan_ignores_articles_without_entity_in_title():
+    """Nom générique (« Orange ») : les articles dont le titre ne cite pas la
+    société (ni le ticker) ne sont ni analysés ni alertés — même s'ils
+    portent un mot-clé fort. Le ticker dans le titre suffit à retenir."""
+    moment = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+    unrelated = _article(
+        "Mondiaux (PB) : Marchand, premier titre et record du monde",
+        published=moment,
+    )
+    by_name = _article(
+        "Orange : l'action recule après la mise en garde - Les Echos",
+        published=moment,
+    )
+    by_ticker = _article(
+        "OR.PA : profit warning attendu au T4",
+        published=moment,
+    )
+
+    def fetcher(symbol, name, params):
+        return Sourced([unrelated, by_name, by_ticker], "yfinance", moment)
+
+    result = alerts.run_scan(
+        ["OR.PA"],
+        names={"OR.PA": "Orange"},
+        fetcher=fetcher,
+        now=moment,
+    )
+
+    assert result.inserted == 2
+    assert result.articles == 2  # l'article sans entité n'est pas compté
+    titles = [row["title"] for row in db.alert_list()]
+    assert all("Marchand" not in title for title in titles)
+
+
+def test_run_scan_without_name_keeps_every_article():
+    """Sans nom (portefeuille tenu par ticker seul), le filtre d'entité ne
+    peut pas s'appliquer : tout est analysé."""
+    moment = datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)
+
+    def fetcher(symbol, name, params):
+        return Sourced(
+            [_article("Profit warning", published=moment)], "yfinance", moment
+        )
+
+    result = alerts.run_scan(["AI.PA"], fetcher=fetcher, now=moment)
+
+    assert result.inserted == 1
+    assert result.articles == 1
 
 
 def test_run_scan_dedupes_and_respects_window_and_threshold():
@@ -273,8 +361,102 @@ def test_googlenews_builds_a_french_query():
 
     args = mocked.call_args.args
     assert args[1] == googlenews.BASE_URL
-    assert args[2]["q"] == '"Air Liquide" when:3d'
+    # Nom ET ticker : le ticker ramène les analyses boursières.
+    assert args[2]["q"] == '"Air Liquide" OR "AI.PA" when:3d'
     assert args[2]["hl"] == "fr" and args[2]["gl"] == "FR"
+
+
+_RSS_ORANGE = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<item>
+<title>Mondiaux (PB) : Marchand, premier titre et record du monde - L'Équipe</title>
+<link>https://news.google.com/rss/articles/swim</link>
+<pubDate>Fri, 27 Nov 2026 10:00:00 GMT</pubDate>
+<description>&lt;p&gt;Orange a sponsorisé la compétition.&lt;/p&gt;</description>
+<source>L'Équipe</source>
+</item>
+<item>
+<title>Orange : l'action recule après la mise en garde - Les Echos</title>
+<link>https://news.google.com/rss/articles/telco</link>
+<pubDate>Fri, 27 Nov 2026 11:00:00 GMT</pubDate>
+<source>Les Echos</source>
+</item>
+</channel></rss>
+"""
+
+
+def test_googlenews_drops_articles_without_entity_in_title():
+    """Recherche sur un nom générique (« Orange ») : les articles dont le
+    titre ne cite pas la société (patronyme, commune, autre secteur) sont
+    écartés ; l'article télécom est conservé."""
+    articles = googlenews.parse(
+        Capability.NEWS, _RSS_ORANGE, "OR.PA", {"query": "Orange"}
+    )
+
+    assert [article.url for article in articles] == [
+        "https://news.google.com/rss/articles/telco"
+    ]
+
+
+def test_googlenews_keeps_everything_without_name():
+    """Sans nom (recherche par ticker seul), aucun filtre d'entité : le
+    ticker dans la requête suffit à restreindre les résultats."""
+    articles = googlenews.parse(Capability.NEWS, _RSS_ORANGE, "OR.PA", {})
+
+    assert len(articles) == 2
+
+
+# --- Filtre d'entité (toutes sources) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("title", "symbol", "name", "expected"),
+    [
+        # Le nom dans le titre (segment avec d'autres mots) : conservé.
+        (
+            "Orange : l'action recule après la mise en garde - Les Echos",
+            "OR.PA",
+            "Orange",
+            True,
+        ),
+        ("L'action Orange recule après la mise en garde", "OR.PA", "Orange", True),
+        # Le ticker dans le titre : conservé.
+        ("OR.PA : profit warning attendu au T4", "OR.PA", "Orange", True),
+        # Nom en segment seul (chaîne TV, branding de site répété) : écarté.
+        (
+            "Mondiaux (PB) : Marchand, premier titre et record du monde "
+            "pulvérisé : Sports - Orange - Sports - Orange",
+            "OR.PA",
+            "Orange",
+            False,
+        ),
+        # Suffixe « - Éditeur » (chaîne TV) : ne compte pas.
+        (
+            "Attaque de missiles russes sur Kiev : ce que l'on sait - "
+            "Orange Actualités",
+            "OR.PA",
+            "Orange",
+            False,
+        ),
+        # Titre qui n'est que le nom : pas de contexte, écarté.
+        ("Orange", "OR.PA", "Orange", False),
+        # Homonyme (commune, patronyme) : écarté.
+        (
+            "Le maire de Sérignac évoque les fouilles archéologiques",
+            "OR.PA",
+            "Orange",
+            False,
+        ),
+        # Accents du nom : tolérés.
+        ("Societe Generale publie ses resultats", "SG.PA", "Société Générale", True),
+        # Sans nom (ticker seul) : rien à vérifier, conservé.
+        ("Résultats en hausse", "AI.PA", "", True),
+        # Nom identique au ticker : rien à vérifier, conservé.
+        ("Résultats en hausse", "AI.PA", "AI.PA", True),
+    ],
+)
+def test_title_mentions_entity(title, symbol, name, expected):
+    assert title_mentions_entity(title, symbol, name) is expected
 
 
 def test_fetch_all_aggregates_sources_and_deduplicates():

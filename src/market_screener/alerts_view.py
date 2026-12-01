@@ -78,12 +78,21 @@ def render_alerts_page() -> None:
 
     last = alerts_logic.last_scan()
     next_time = alerts_logic.next_slot(datetime.now(timezone.utc))
+    stats = alerts_logic.last_scan_stats()
+    seen = f" · {stats['articles']} article(s) analysés" if stats else ""
+    sources = (
+        f" · sources : {', '.join(stats['sources'])}"
+        if stats and stats.get("sources")
+        else ""
+    )
     st.caption(
-        f"Dernier scan : {data_stamp(last) if last else 'jamais'} · "
+        f"Dernier scan : {data_stamp(last) if last else 'jamais'}{seen}{sources} · "
         f"prochain créneau : {data_stamp(next_time)} · "
         "scans automatiques à 08:00, 12:00 et 16:00 (heure locale), "
         "uniquement lorsque l'application est ouverte."
     )
+    for error in (stats or {}).get("errors", ()):
+        st.caption(f"⚠️ {error}")
 
     rows = db.alert_list()
     if not symbols and not rows:
@@ -123,12 +132,19 @@ def _scan(symbols: list[str], names: dict[str, str], *, force: bool) -> object:
 def _report(result: object) -> None:
     """Petit bilan du scan manuel (jamais bloquant)."""
     inserted = getattr(result, "inserted", 0)
+    seen = getattr(result, "articles", 0)
     sources = getattr(result, "sources", ())
     errors = getattr(result, "errors", ())
     if inserted:
-        st.success(f"{inserted} nouvelle(s) alerte(s) · sources : {', '.join(sources)}")
+        st.success(
+            f"{inserted} nouvelle(s) alerte(s) sur {seen} article(s) analysé(s) · "
+            f"sources : {', '.join(sources) or 'aucune'}"
+        )
     else:
-        st.info("Aucune nouvelle alerte sur cette fenêtre de recherche.")
+        st.info(
+            f"Aucune nouvelle alerte sur {seen} article(s) de cette fenêtre de "
+            "recherche."
+        )
     for error in errors:
         st.caption(f"⚠️ {error}")
 

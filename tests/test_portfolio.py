@@ -212,6 +212,24 @@ def test_extract_cash_reads_especes_row():
     assert pf.extract_cash(table, mapping) == 1254.32
 
 
+def test_extract_cash_without_cash_row_returns_float_zero():
+    """Sans ligne « Espèces », il faut un ``0.0`` float (et non un int ``0``) :
+    le widget st.number_input (min_value/step en floats) rejetait l'int
+    (StreamlitMixedNumericTypesError) et bloquait l'import."""
+    table = pd.DataFrame(
+        {
+            "Libellé": ["LVMH"],
+            "Qté": [5],
+            "PRU (€)": [612.40],
+        }
+    )
+    mapping = pf.detect_columns(list(table.columns))
+
+    cash = pf.extract_cash(table, mapping)
+    assert cash == 0.0
+    assert isinstance(cash, float)
+
+
 def test_value_portfolio_converts_currencies_and_pence():
     holdings = [
         Holding("ETF US", 10, symbol="SPY", unit_cost=400.0),

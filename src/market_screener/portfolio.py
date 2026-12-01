@@ -790,7 +790,9 @@ def extract_cash(table: pd.DataFrame, mapping: dict[str, str | None]) -> float:
             if amount is not None and amount > 0:
                 amounts.append(amount)
                 break
-    return round(sum(amounts), 2)
+    # ``0.0`` (float) et non ``0`` (int) : sans ligne « espèces », un int
+    # serait rejeté par st.number_input (min_value/step en floats).
+    return round(sum(amounts, 0.0), 2)
 
 
 def pick_symbol(candidates: list[str]) -> str | None:

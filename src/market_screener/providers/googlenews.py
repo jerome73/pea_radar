@@ -19,7 +19,7 @@ from typing import Any
 
 from . import http
 from .base import Capability, CapabilityUnsupportedError, ProviderUnavailableError
-from .types import NewsArticle, clean_text, safe_url
+from .types import NewsArticle, clean_text, safe_url, title_mentions_entity
 
 NAME = "googlenews"
 BASE_URL = "https://news.google.com/rss/search"
@@ -32,16 +32,24 @@ _TAG = re.compile(r"<[^>]+>")
 
 
 def fetch(capability: Capability, symbol: str, params: dict[str, Any]) -> Any:
-    """Télécharge le flux RSS de l'entreprise ( Charge brute : texte XML )."""
+    """Télécharge le flux RSS de l'entreprise ( Charge brute : texte XML ).
+
+    La requête combine le nom ET le ticker (``"Air Liquide" OR "AI.PA"``) :
+    le ticker ramène les analyses boursières, le nom la presse.
+    """
     if capability is not Capability.NEWS:
         raise CapabilityUnsupportedError(NAME, capability.value)
     query = str(params.get("query") or symbol).strip()
     when = str(params.get("when") or DEFAULT_WHEN)
+    if query.lower() != symbol.lower():
+        terms = f'"{query}" OR "{symbol}"'
+    else:
+        terms = f'"{query}"'
     return http.get_text(
         NAME,
         BASE_URL,
         {
-            "q": f'"{query}" when:{when}',
+            "q": f"{terms} when:{when}",
             "hl": "fr",
             "gl": "FR",
             "ceid": "FR:fr",
@@ -52,12 +60,33 @@ def fetch(capability: Capability, symbol: str, params: dict[str, Any]) -> Any:
 def parse(
     capability: Capability, payload: Any, symbol: str, params: dict[str, Any]
 ) -> Any:
-    """Convertit le flux RSS en :class:`NewsArticle`, les plus récentes d'abord."""
+    """Convertit le flux RSS en :class:`NewsArticle`, les plus récentes d'abord.
+
+    Quand le scan a fourni un nom distinct du ticker, chaque article doit en
+    outre **citer la société dans son titre** : la recherche Google sur un nom
+    générique (« Orange », « Total ») ramène sinon des articles sans rapport
+    (la commune, un patronyme, un autre secteur).
+    """
     if capability is not Capability.NEWS:
         return None
     if not isinstance(payload, str):
         raise ProviderUnavailableError(NAME, "flux RSS illisible")
-    return _parse_feed(payload, int(params.get("count", DEFAULT_COUNT)))
+    articles = _parse_feed(payload, int(params.get("count", DEFAULT_COUNT)))
+    name = str(params.get("query") or "").strip()
+    if name and name.lower() != symbol.lower():
+        articles = _entity_related(articles, name, symbol)
+    return articles
+
+
+def _entity_related(
+    articles: list[NewsArticle], name: str, symbol: str
+) -> list[NewsArticle]:
+    """Filtre : le titre doit citer la société (ou le ticker), pas un homonyme."""
+    return [
+        article
+        for article in articles
+        if title_mentions_entity(article.title or "", symbol, name)
+    ]
 
 
 def _parse_feed(xml_text: str, count: int) -> list[NewsArticle]:
