@@ -9,6 +9,7 @@ NAV_KEY = "navigation"
 VIEW_HOME = "home"
 VIEW_SCREENER = "screener"
 VIEW_PORTFOLIO = "portfolio"
+VIEW_PERFORMANCE = "performance"
 VIEW_IDEAS = "ideas"
 VIEW_IMPORT = "import"
 VIEW_ALERTS = "alerts"
@@ -20,6 +21,7 @@ VIEW_LABELS = {
     VIEW_HOME: "🏠 Accueil",
     VIEW_SCREENER: "Screener",
     VIEW_PORTFOLIO: "Portefeuille",
+    VIEW_PERFORMANCE: "📊 Performance",
     VIEW_IDEAS: "Idées",
     VIEW_IMPORT: "Importer",
     VIEW_ALERTS: "Alertes",

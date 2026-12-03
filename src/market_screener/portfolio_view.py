@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -57,6 +56,28 @@ from market_screener.navigation import (
     VIEW_PORTFOLIO,
     go_to,
     open_in_screener,
+)
+
+# API de performance partagée avec la section « Performance » (réexportée
+# pour les vues et tests existants).
+from market_screener.performance import (  # noqa: F401
+    EVOLUTION_BENCHMARK_DEFAULTS,
+    EVOLUTION_BENCHMARKS,
+    EVOLUTION_PERIODS,
+    EvolutionSelection,
+    _base_100,
+    _comparison_chart,
+    _currency_code,
+    _evolution_chart,
+    _evolution_facet_options,
+    _evolution_stacked_chart,
+    _row_domain_theme,
+    build_evolution_groups,
+    build_evolution_series,
+    curve_return,
+    filter_evolution_rows,
+    has_enough_history,
+    performance_table,
 )
 from market_screener.refresh import data_stamp, render_refresh_button, sources_line
 from market_screener.watchlist import normalise_symbol
@@ -263,317 +284,9 @@ def compute(
 
 # --- Évolution du portefeuille -------------------------------------------------
 
-EVOLUTION_PERIODS = (
-    ("1 j", "1d"),
-    ("5 j", "5d"),
-    ("1 mois", "1mo"),
-    ("6 mois", "6mo"),
-    ("1 an", "1y"),
-)
-
-#: Courbes de référence du panneau de comparaison (libellé → symbole Yahoo).
-EVOLUTION_BENCHMARKS: tuple[tuple[str, str], ...] = (
-    ("CAC 40", "^FCHI"),
-    ("S&P 500", "^GSPC"),
-    ("DAX", "^GDAXI"),
-    ("Euro Stoxx 50", "^STOXX50E"),
-    ("ETF CAC 40 (PEA)", "CW8.PA"),
-    ("ETF S&P 500 (PEA)", "PSP5.PA"),
-    ("ETF Nasdaq-100 (PEA)", "PANX.PA"),
-    ("ETF MSCI Emerging (PEA)", "PAEEM.PA"),
-)
-
-#: Références cochées par défaut dans le panneau de comparaison.
-EVOLUTION_BENCHMARK_DEFAULTS = ("CAC 40", "S&P 500")
-
-
-def _currency_code(currency: str | None) -> str:
-    return "GBP" if currency in ("GBp", "GBX") else (currency or "").upper()
-
-
-@dataclass(frozen=True)
-class EvolutionSelection:
-    """Résultat du filtrage par facettes de l'évolution (union)."""
-
-    active: bool
-    rows: tuple[pf.HoldingValuation, ...]
-    element_of: dict[str, str]  # ticker → élément le plus spécifique qui le couvre
-    covered_labels: tuple[str, ...]
-    outside_labels: tuple[str, ...]
-    weight_percent: float | None
-
-
-def _row_domain_theme(row: pf.HoldingValuation) -> tuple[str, str | None]:
-    """Domaine (même logique que la ventilation) et thème PEA d'une ligne."""
-    holding = row.holding
-    domain = allocation.classify(
-        holding.symbol, holding.name, holding.isin, holding.domain
-    )
-    candidate = pea.find(holding.symbol) if holding.symbol else None
-    return domain, (candidate.theme if candidate is not None else None)
-
-
-def filter_evolution_rows(
-    rows: list[pf.HoldingValuation],
-    domains: Iterable[str] = (),
-    themes: Iterable[str] = (),
-    symbols: Iterable[str] = (),
-) -> EvolutionSelection:
-    """Filtre les lignes de l'évolution par facettes, en **union**.
-
-    Comme les facettes d'un moteur de recherche : une ligne est retenue si
-    elle correspond à **au moins un** élément sélectionné (son domaine,
-    son thème PEA ou son ticker). Chaque ligne retenue est rattachée à
-    l'élément le plus spécifique qui la couvre (titre > domaine > thème),
-    pour l'empilement du graphique. Sans sélection, tout est retenu.
-    """
-    domain_set = set(domains)
-    theme_set = set(themes)
-    symbol_set = {
-        symbol.strip().upper() for symbol in symbols if symbol and symbol.strip()
-    }
-    active = bool(domain_set or theme_set or symbol_set)
-    kept: list[pf.HoldingValuation] = []
-    element_of: dict[str, str] = {}
-    covered: list[str] = []
-    outside: list[str] = []
-    for row in rows:
-        holding = row.holding
-        symbol = holding.symbol.strip().upper() if holding.symbol else None
-        label = holding.name or symbol or "ligne sans nom"
-        if not active:
-            kept.append(row)
-            continue
-        domain, theme = _row_domain_theme(row)
-        element = None
-        if symbol is not None and symbol in symbol_set:
-            element = label
-        elif domain in domain_set:
-            element = domain
-        elif theme is not None and theme in theme_set:
-            element = theme
-        if element is None:
-            outside.append(label)
-            continue
-        kept.append(row)
-        if symbol is not None:
-            element_of[symbol] = element
-        covered.append(
-            f"{label} ({domain}" + (f" · {theme}" if theme is not None else "") + ")"
-        )
-    kept_value = sum(row.value or 0.0 for row in kept)
-    total_value = sum(row.value or 0.0 for row in rows)
-    weight = (kept_value / total_value * 100.0) if total_value else None
-    return EvolutionSelection(
-        active, tuple(kept), element_of, tuple(covered), tuple(outside), weight
-    )
-
-
-def _evolution_facet_options(
-    rows: list[pf.HoldingValuation],
-) -> tuple[list[str], list[str], list[str], dict[str, str]]:
-    """Options des facettes : domaines, thèmes PEA et titres présents.
-
-    Les titres sont affichés « Nom (TICKER) » ; la dernière valeur mappe
-    l'affichage vers le ticker pour le filtrage.
-    """
-    domains: set[str] = set()
-    themes: set[str] = set()
-    names: dict[str, str] = {}
-    for row in rows:
-        holding = row.holding
-        domain, theme = _row_domain_theme(row)
-        domains.add(domain)
-        if theme is not None:
-            themes.add(theme)
-        if holding.symbol:
-            names.setdefault(
-                holding.symbol.strip().upper(), holding.name or holding.symbol
-            )
-    options: list[str] = []
-    display_to_symbol: dict[str, str] = {}
-    for symbol in sorted(names):
-        name = names[symbol]
-        display = f"{name} ({symbol})" if name != symbol else symbol
-        options.append(display)
-        display_to_symbol[display] = symbol
-    return sorted(domains), sorted(themes), options, display_to_symbol
-
-
-def _row_evolution_series(
-    rows: list[pf.HoldingValuation],
-    histories: dict[str, Sourced[pd.DataFrame]],
-    fx_histories: dict[str, pd.DataFrame],
-    fx_spot: dict[str, float],
-) -> tuple[dict[str, pd.Series], list[str]]:
-    """Séries de valeur (clôtures × quantité, en euros) par ticker.
-
-    Les devises étrangères sont converties au historique de change, au taux
-    spot si l'historique manque. Les lignes inutilisables sont listées.
-    """
-    values: dict[str, pd.Series] = {}
-    excluded: list[str] = []
-    for row in rows:
-        holding = row.holding
-        label = holding.name or holding.symbol or "ligne sans nom"
-        symbol = holding.symbol
-        history = histories.get(symbol)
-        if not symbol or history is None:
-            excluded.append(label)
-            continue
-        frame = history.value
-        if frame is None or frame.empty or "Close" not in frame:
-            excluded.append(label)
-            continue
-        close = frame["Close"]
-        code = _currency_code(row.currency)
-        if code and code != pf.BASE_CURRENCY:
-            fx_frame = fx_histories.get(code)
-            if fx_frame is not None:
-                close = close * fx_frame["Close"].reindex(close.index)
-            else:
-                spot = fx_spot.get(code)
-                if not spot:
-                    excluded.append(label)
-                    continue
-                close = close * spot
-        values[symbol] = close * holding.quantity
-    return values, excluded
-
-
-def build_evolution_series(
-    rows: list[pf.HoldingValuation],
-    histories: dict[str, Sourced[pd.DataFrame]],
-    fx_histories: dict[str, pd.DataFrame],
-    fx_spot: dict[str, float],
-) -> tuple[pd.DataFrame, list[str]]:
-    """Reconstitue la valeur des titres à chaque date, en euros.
-
-    Quantités actuelles × cours de clôture ; les devises étrangères sont
-    converties au historique de change, au taux spot si l'historique manque.
-    Retourne la série (colonnes ``Date`` / ``Valeur (€)``) et les libellés
-    des lignes inutilisables (pas de ticker, pas d'historique, pas de taux).
-    """
-    values, excluded = _row_evolution_series(rows, histories, fx_histories, fx_spot)
-    if not values:
-        empty = pd.DataFrame(
-            {
-                "Date": pd.Series(dtype="datetime64[ns]"),
-                "Valeur (€)": pd.Series(dtype="float64"),
-            }
-        )
-        return empty, excluded
-    frame = pd.DataFrame(values).ffill().sum(axis=1).sort_index()
-    return (
-        pd.DataFrame({"Date": frame.index, "Valeur (€)": frame.round(2).values}),
-        excluded,
-    )
-
-
-def build_evolution_groups(
-    rows: list[pf.HoldingValuation],
-    histories: dict[str, Sourced[pd.DataFrame]],
-    fx_histories: dict[str, pd.DataFrame],
-    fx_spot: dict[str, float],
-    element_of: dict[str, str],
-) -> tuple[pd.DataFrame, pd.Series, list[str]]:
-    """Valeur par élément de l'union (une colonne) + série totale.
-
-    ``element_of`` mappe chaque ticker à l'élément qui le couvre (titre >
-    domaine > thème) ; un ticker inattendu forme sa propre colonne.
-    """
-    values, excluded = _row_evolution_series(rows, histories, fx_histories, fx_spot)
-    if not values:
-        empty = pd.DataFrame({"Date": pd.Series(dtype="datetime64[ns]")})
-        return empty, pd.Series(dtype="float64"), excluded
-    grouped: dict[str, list[pd.Series]] = {}
-    for symbol, series in values.items():
-        grouped.setdefault(element_of.get(symbol, symbol), []).append(series)
-    frame = (
-        pd.DataFrame({label: sum(parts) for label, parts in grouped.items()})
-        .ffill()
-        .sort_index()
-    )
-    return frame, frame.sum(axis=1), excluded
-
-
-def _evolution_chart(series: pd.DataFrame) -> alt.Chart:
-    """Aire + ligne pour la valeur des titres dans le temps."""
-    base = alt.Chart(series).encode(
-        x=alt.X("Date:T", title=None),
-        y=alt.Y("Valeur (€):Q", title=None),
-        tooltip=["Date", "Valeur (€)"],
-    )
-    return (
-        base.mark_area(color="#1e88e5", opacity=0.15)
-        + base.mark_line(color="#1e88e5", strokeWidth=2)
-    ).properties(height=280)
-
-
-def _evolution_stacked_chart(frame: pd.DataFrame, total: pd.Series) -> alt.Chart:
-    """Aires empilées par élément de l'union, total en ligne émeraude.
-
-    ``frame`` : index ``Date``, une colonne par élément (le libellé colonne
-    porte le poids actuel de l'élément, affiché en légende).
-    """
-    long = (
-        frame.rename_axis("Date")
-        .reset_index()
-        .melt(id_vars="Date", var_name="Élément", value_name="Valeur (€)")
-    )
-    areas = (
-        alt.Chart(long)
-        .encode(
-            x=alt.X("Date:T", title=None),
-            y=alt.Y("Valeur (€):Q", title=None),
-            color=alt.Color(
-                "Élément:N", legend=alt.Legend(orient="bottom", title=None)
-            ),
-            tooltip=["Date", "Élément", "Valeur (€)"],
-        )
-        .mark_area()
-    )
-    total_line = (
-        alt.Chart(
-            pd.DataFrame({"Date": total.index, "Total (€)": total.round(2).values})
-        )
-        .encode(x=alt.X("Date:T", title=None), y=alt.Y("Total (€):Q"))
-        .mark_line(color="#34D399", strokeWidth=2)
-    )
-    return (areas + total_line).properties(height=280)
-
-
-def _base_100(series: pd.Series) -> pd.Series:
-    """Réinitialise la série à 100 sur sa première valeur non nulle."""
-    first = series.dropna()
-    if first.empty or not first.iloc[0]:
-        return pd.Series(dtype="float64")
-    return series / float(first.iloc[0]) * 100.0
-
-
-def _comparison_chart(curves: dict[str, pd.Series]) -> alt.Chart:
-    """Courbes de comparaison, toutes réinitialisées à 100 au départ."""
-    frame = pd.DataFrame({label: _base_100(series) for label, series in curves.items()})
-    long = (
-        frame.rename_axis("Date")
-        .reset_index()
-        .melt(id_vars="Date", var_name="Série", value_name="Niveau (100 = début)")
-    )
-    return (
-        alt.Chart(long)
-        .encode(
-            x=alt.X("Date:T", title=None),
-            y=alt.Y("Niveau (100 = début):Q", title=None),
-            color=alt.Color("Série:N", legend=alt.Legend(orient="bottom", title=None)),
-            tooltip=["Date", "Série", "Niveau (100 = début)"],
-        )
-        .mark_line(strokeWidth=1.5)
-        .properties(height=220)
-    )
-
 
 def _render_evolution(portfolio: pf.Portfolio) -> None:
-    """Valeur des titres dans le temps : période, facettes en union, comparaison."""
+    """Valeur des titres dans le temps : période, facettes, référence complète."""
     st.subheader("📈 Évolution du portefeuille")
     rows, _ = compute(list(portfolio.holdings), portfolio.cash)
     symbols = tuple(sorted({r.holding.symbol for r in rows if r.holding.symbol}))
@@ -615,20 +328,6 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
     selected_symbols = [
         symbol_by_display[display] for display in selected_symbol_displays
     ]
-    compare_domain_col, compare_benchmark_col = st.columns([1.0, 1.4])
-    with compare_domain_col:
-        compare_domain = st.selectbox(
-            "Domaine à comparer",
-            ("Aucun", *domain_options),
-            key="evolution-compare-domain",
-        )
-    with compare_benchmark_col:
-        selected_benchmarks = st.multiselect(
-            "Indices & ETFs de référence",
-            [item[0] for item in EVOLUTION_BENCHMARKS],
-            default=list(EVOLUTION_BENCHMARK_DEFAULTS),
-            key="evolution-benchmarks",
-        )
     selection = filter_evolution_rows(
         rows, selected_domains, selected_themes, selected_symbols
     )
@@ -647,18 +346,12 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
         st.caption(scope)
     chart_rows = list(selection.rows) if selection.active else rows
     covered_symbols = {r.holding.symbol for r in chart_rows if r.holding.symbol}
-    domain_rows = (
-        [r for r in rows if _row_domain_theme(r)[0] == compare_domain]
-        if compare_domain != "Aucun"
-        else []
+    # Avec des facettes, la courbe du portefeuille complet sert de référence :
+    # il faut aussi l'historique des lignes hors périmètre.
+    needed_symbols = (
+        covered_symbols | set(symbols) if selection.active else covered_symbols
     )
-    domain_symbols = {r.holding.symbol for r in domain_rows if r.holding.symbol}
-    benchmark_symbols = {
-        symbol for name, symbol in EVOLUTION_BENCHMARKS if name in selected_benchmarks
-    }
-    histories = load_history(
-        tuple(sorted(covered_symbols | domain_symbols | benchmark_symbols)), period
-    )
+    histories = load_history(tuple(sorted(needed_symbols)), period)
     currencies = tuple(
         sorted(
             {
@@ -672,7 +365,6 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
     )
     fx_histories = load_fx_history(currencies, period) if currencies else {}
     fx_spot = load_fx(currencies).value if currencies else {}
-    reference_total: pd.Series | None = None
     if selection.active:
         groups, total, excluded = build_evolution_groups(
             chart_rows, histories, fx_histories, fx_spot, selection.element_of
@@ -685,8 +377,6 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
             if excluded:
                 st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
             return
-        reference_total = total
-        metric_title = "Valeur de la sélection"
         priced = total.dropna()
         if priced.empty:
             st.info(
@@ -707,9 +397,17 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
                     item: f"{item} ({share:.0f} %)" for item, share in shares.items()
                 }
             )
-        first = float(priced.iloc[0])
-        last = grand_value
-        chart = _evolution_stacked_chart(groups, total)
+        selection_first = float(priced.iloc[0])
+        selection_last = grand_value
+        full_series, _ = build_evolution_series(rows, histories, fx_histories, fx_spot)
+        # Index en date (et non RangeIndex) pour que la référence bleue
+        # s'aligne sur l'axe temporel des aires empilées.
+        full_values = (
+            full_series.set_index("Date")["Valeur (€)"]
+            if not full_series.empty
+            else None
+        )
+        chart = _evolution_stacked_chart(groups, total, reference=full_values)
     else:
         series, excluded = build_evolution_series(
             rows, histories, fx_histories, fx_spot
@@ -722,19 +420,56 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
             if excluded:
                 st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
             return
-        reference_total = series["Valeur (€)"]
-        metric_title = "Valeur des titres"
-        first = float(series["Valeur (€)"].iloc[0])
-        last = float(series["Valeur (€)"].iloc[-1])
+        full_values = series["Valeur (€)"]
         chart = _evolution_chart(series)
-    change = (last - first) / first if first else None
-    value_col, start_col = st.columns([2, 1], vertical_alignment="center")
-    value_col.metric(
-        f"{metric_title} · {label}",
-        format_euros(last),
-        delta=format_percent(change) if change is not None else None,
-    )
-    start_col.metric("Début de période", format_euros(first))
+    full_priced = full_values.dropna() if full_values is not None else None
+    full_first = float(full_priced.iloc[0]) if full_priced is not None else None
+    full_last = float(full_priced.iloc[-1]) if full_priced is not None else None
+    if selection.active:
+        selection_change = (
+            (selection_last - selection_first) / selection_first
+            if selection_first
+            else None
+        )
+        full_change = (
+            (full_last - full_first) / full_first
+            if full_first is not None and full_first
+            else None
+        )
+        value_col, start_col = st.columns([2, 1], vertical_alignment="center")
+        value_col.metric(
+            f"Valeur des titres · {label}",
+            format_euros(full_last) if full_last is not None else "—",
+            delta=format_percent(full_change) if full_change is not None else None,
+        )
+        start_col.metric(
+            "Début de période",
+            format_euros(full_first) if full_first is not None else "—",
+        )
+        value_sel_col, start_sel_col = st.columns([2, 1], vertical_alignment="center")
+        value_sel_col.metric(
+            f"Valeur de la sélection · {label}",
+            format_euros(selection_last),
+            delta=(
+                format_percent(selection_change)
+                if selection_change is not None
+                else None
+            ),
+        )
+        start_sel_col.metric(
+            "Début de période (sélection)", format_euros(selection_first)
+        )
+    else:
+        first = full_first
+        last = full_last
+        change = (last - first) / first if first else None
+        value_col, start_col = st.columns([2, 1], vertical_alignment="center")
+        value_col.metric(
+            f"Valeur des titres · {label}",
+            format_euros(last),
+            delta=format_percent(change) if change is not None else None,
+        )
+        start_col.metric("Début de période", format_euros(first))
     st.altair_chart(chart)
     notes = [
         f"Reconstruction à partir des quantités actuelles et des cours de "
@@ -742,69 +477,12 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
     ]
     if excluded:
         notes.append("Lignes sans historique exclues : " + ", ".join(excluded) + ".")
-    st.caption(" ".join(notes))
-    _render_evolution_comparison(
-        selection,
-        compare_domain,
-        domain_rows,
-        selected_benchmarks,
-        histories,
-        fx_histories,
-        fx_spot,
-        reference_total,
-    )
-
-
-def _render_evolution_comparison(
-    selection: EvolutionSelection,
-    compare_domain: str,
-    domain_rows: list[pf.HoldingValuation],
-    selected_benchmarks: list[str],
-    histories: dict[str, Sourced[pd.DataFrame]],
-    fx_histories: dict[str, pd.DataFrame],
-    fx_spot: dict[str, float],
-    reference_total: pd.Series | None,
-) -> None:
-    """Panneau de comparaison (base 100) : indices/ETFs, référence, domaine."""
-    curves: dict[str, pd.Series] = {}
-    missing: list[str] = []
-    for name, symbol in EVOLUTION_BENCHMARKS:
-        if name not in selected_benchmarks:
-            continue
-        entry = histories.get(symbol)
-        frame = entry.value if entry is not None else None
-        if frame is None or frame.empty or "Close" not in frame:
-            missing.append(name)
-            continue
-        curves[name] = frame["Close"]
-    if reference_total is not None and not reference_total.empty:
-        curves["Sélection" if selection.active else "Portefeuille"] = reference_total
-    if compare_domain != "Aucun" and domain_rows:
-        domain_series, _ = build_evolution_series(
-            domain_rows, histories, fx_histories, fx_spot
+    if selection.active:
+        notes.append(
+            "Aires empilées = périmètre sélectionné ; ligne bleue en pointillés "
+            "= portefeuille complet."
         )
-        if domain_series.empty:
-            missing.append(compare_domain)
-        else:
-            curves[compare_domain] = domain_series["Valeur (€)"]
-    if not curves:
-        return
-    st.markdown("**📊 Comparaison (base 100)**")
-    st.altair_chart(_comparison_chart(curves))
-    notes = []
-    if compare_domain != "Aucun" and domain_rows:
-        members = []
-        for row in domain_rows:
-            holding = row.holding
-            if holding.symbol and holding.name:
-                members.append(f"{holding.name} ({holding.symbol})")
-            else:
-                members.append(holding.name or holding.symbol or "?")
-        notes.append(f"{compare_domain} : " + " · ".join(members) + ".")
-    if missing:
-        notes.append("Sans historique : " + ", ".join(missing) + ".")
-    if notes:
-        st.caption(" ".join(notes))
+    st.caption(" ".join(notes))
 
 
 # --- Tableaux -----------------------------------------------------------------

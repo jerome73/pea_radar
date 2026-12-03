@@ -848,6 +848,29 @@ def test_evolution_benchmark_defaults_are_known_labels():
     assert set(pv.EVOLUTION_BENCHMARK_DEFAULTS) <= set(labels)
 
 
+def test_evolution_benchmarks_cover_major_indices():
+    labels = [name for name, _ in pv.EVOLUTION_BENCHMARKS]
+
+    assert set(
+        [
+            "CAC 40",
+            "S&P 500",
+            "Nasdaq Composite",
+            "Dow Jones 30",
+            "Euro Stoxx 50",
+            "MSCI World (ETF)",
+            "FTSE All-World (ETF)",
+        ]
+    ) <= set(labels)
+
+
+def test_evolution_periods_include_five_years():
+    labels = [label for label, _ in pv.EVOLUTION_PERIODS]
+
+    assert labels[-1] == "5 ans"
+    assert dict(pv.EVOLUTION_PERIODS)["5 ans"] == "5y"
+
+
 def test_repartition_lists_unclassified_lines_and_warns():
     at = AppTest.from_string(_VALUATION_SCRIPT).run()
     _assert_no_error(at)
@@ -1064,9 +1087,8 @@ def test_evolution_facets_render_and_filter_by_symbol(demo_portfolio, monkeypatc
         "evolution-facet-domains",
         "evolution-facet-themes",
         "evolution-facet-symbols",
-        "evolution-benchmarks",
     ]
-    assert [item.key for item in at.selectbox] == ["evolution-compare-domain"]
+    assert [item.key for item in at.selectbox] == []
     assert [item.key for item in at.radio] == ["evolution-period"]
     assert at.radio[0].value == "1 an"
 
@@ -1078,8 +1100,10 @@ def test_evolution_facets_render_and_filter_by_symbol(demo_portfolio, monkeypatc
     assert "Air Liquide (Industrie & Matériaux · Qualité)" in captions
     assert "hors filtre : Total" in captions
     assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
-    # Un seul fetch : la tranche + les benchmarks cochés par défaut.
-    assert fetched[-1] == ("AI.PA", "^FCHI", "^GSPC")
+    # Un seul fetch : le périmètre + les lignes hors périmètre (la courbe du
+    # portefeuille complet sert de référence bleue).
+    assert fetched[-1] == ("AI.PA", "TTE.PA")
+    assert "ligne bleue en pointillés = portefeuille complet" in captions
 
 
 def test_evolution_facets_union_across_domain_and_symbol(demo_portfolio, monkeypatch):
@@ -1107,7 +1131,8 @@ def test_evolution_facets_union_across_domain_and_symbol(demo_portfolio, monkeyp
     assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
 
 
-def test_evolution_comparison_shows_domain_composition(demo_portfolio, monkeypatch):
+def test_evolution_facets_keep_full_portfolio_as_reference(demo_portfolio, monkeypatch):
+    """Facettes actives : aires du périmètre + ligne bleue du portefeuille complet."""
     monkeypatch.setattr(
         pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
     )
@@ -1120,14 +1145,31 @@ def test_evolution_comparison_shows_domain_composition(demo_portfolio, monkeypat
     ).run()
     _assert_no_error(at)
 
-    at.selectbox[0].set_value("Énergie & Utilities").run()
+    at.multiselect[2].set_value(["Air Liquide (AI.PA)"]).run()
     _assert_no_error(at)
 
-    markdowns = [item.value for item in at.markdown]
-    assert any("Comparaison (base 100)" in value for value in markdowns)
+    # Les deux périmètres sont chiffrés : portefeuille intégral + sélection.
+    labels = [metric.label for metric in at.metric]
+    assert "Valeur des titres · 1 an" in labels
+    assert "Valeur de la sélection · 1 an" in labels
     captions = " ".join(caption.value for caption in at.caption)
-    assert "Énergie & Utilities : Total (TTE.PA)" in captions
+    assert "Aires empilées = périmètre sélectionné" in captions
     assert "Sans historique" not in captions
+
+
+def test_evolution_stacked_chart_adds_reference_line():
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
+    groups = pd.DataFrame({"Air Liquide (100 %)": [200.0, 204.0]}, index=dates)
+    total = pd.Series([200.0, 204.0], index=dates)
+    reference = pd.Series([260.0, 262.0], index=dates)
+
+    spec = pv._evolution_stacked_chart(groups, total, reference=reference).to_dict()
+
+    marks = [layer["mark"] for layer in spec["layer"]]
+    assert [mark["type"] for mark in marks] == ["area", "line", "line"]
+    assert marks[1]["color"] == "#34D399"
+    assert marks[2]["color"] == "#1e88e5"
+    assert marks[2]["strokeDash"] == [6, 3]
 
 
 # --- Achat suggéré avec les espèces ------------------------------------------

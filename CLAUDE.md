@@ -121,6 +121,8 @@ src/market_screener/
 ├── portfolio.py      # Portefeuilles, import PEA, budget, espèces, tirage, valorisation, plan d'achat (pur)
 ├── portfolio_store.py# Registre, migration JSON, session active, espèces, snapshots
 ├── portfolio_view.py # Vues Streamlit : sélecteur, détail, évolution, achat espèces, édition lignes/espèces, import
+├── performance.py    # Logique pure de performance : périodes, benchmarks, facettes, courbes, table (sans Streamlit)
+├── performance_view.py # Page « 📊 Performance » : comparaison multi-portefeuilles, indices/ETFs, périmètre
 ├── navigation.py     # Navigation (segmented control), vue courante et ouverture d'un ticker
 ├── refresh.py        # Rafraîchissement et horodatage (data_stamp) des panels
 ├── sources_view.py   # Panneau « Sources & quotas »
@@ -321,9 +323,11 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   (quantités actuelles × clôture, `ffill` puis somme) ; `load_history()` /
   `load_fx_history()` (même TTL `HISTORY_SECONDS` que l'historique) fournissent
   les séries, `load_fx()` le repli spot. Périodes `EVOLUTION_PERIODS`
-  (défaut « 1 an ») ; devises via `pf.fx_symbol()` ; lignes sans historique ou
-  sans taux exclues et listées ; « N/A » si rien d'exploitable. Les espèces ne
-  sont pas dans la courbe (rappelées en note).
+  (1 j → **5 ans**, défaut « 1 an ») ; devises via `pf.fx_symbol()` ; lignes
+  sans historique ou sans taux exclues et listées ; « N/A » si rien
+  d'exploitable. Les espèces ne sont pas dans la courbe (rappelées en note).
+  Cette vue est volontairement **synthétique** : la comparaison
+  multi-portefeuilles / indices / ETFs vit dans la page « 📊 Performance ».
   - **Facettes en union** (façon moteur de recherche) : trois `st.multiselect`
     (Domaines, Thèmes PEA, Titres « Nom (TICKER) ») rendus **avant le fetch** ;
     `filter_evolution_rows()` retient toute ligne couverte par **au moins un**
@@ -335,15 +339,56 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
     périmètre et les titres hors filtre.
   - **Aires empilées** quand un filtre est actif : `build_evolution_groups()`
     somme par élément (une colonne, libellé complété du poids % actuel),
-    total en ligne émeraude ; sans filtre la courbe bleue reste inchangée.
-  - **Panneau de comparaison (base 100)** : `_render_evolution_comparison()`
-    superpose les courbes de `EVOLUTION_BENCHMARKS` (curatées et testées
-    Yahoo, `^FCHI` pour le CAC 40), la référence « Portefeuille » (ou
-    « Sélection » si facettes actives) et le domaine du selectbox
-    `evolution-compare-domain` (menu déroulant, composition listée en
-    caption). Tout est normalisé à 100 (`_base_100()`). Un seul appel
-    `load_history()` par run avec l'union des tickers nécessaires
-    (sélection ∪ benchmarks ∪ domaine comparé).
+    total en ligne émeraude. La courbe du **portefeuille complet** reste
+    tracée en **ligne bleue en pointillés** (paramètre `reference=` de
+    `_evolution_stacked_chart()`, `strokeDash=[6, 3]`) ; sans filtre la
+    courbe bleue simple (`_evolution_chart()`) est inchangée. Un seul appel
+    `load_history()` par run sur l'union des tickers (périmètre ∪
+    portefeuille complet, d'où l'historique de la référence).
+  - **Double métriques** quand un filtre est actif : « Valeur des titres ·
+    {période} » (portefeuille intégral) **et** « Valeur de la sélection ·
+    {période} » (périmètre facettes), chacune avec son « Début de période » et
+    sa variation en delta.
+  - ⚠️ `build_evolution_series()` / `build_evolution_groups()` renvoient la
+    **Date en colonne** (RangeIndex). Toute courbe réutilisée en `pd.Series`
+    (référence bleue, courbes base 100) doit repasser par `set_index("Date")`,
+    sinon les index mixtes (int vs Timestamp) cassent silencieusement
+    l'alignement des courbes et la sérialisation Arrow.
+- La page **📊 Performance** (`performance_view.render_performance_page()`,
+  vue `VIEW_PERFORMANCE` placée juste après « Portefeuille » dans la
+  navigation) compare des portefeuilles entre eux et avec des références de
+  marché, sur le portefeuille entier ou sur un périmètre restreint. La
+  logique pure (périodes, benchmarks, facettes, courbes, table) est dans
+  `performance.py` — **sans Streamlit** ; `portfolio_view.py` **ré-exporte**
+  ces noms pour les vues et tests existants (aucune duplication).
+  - **Comparaison des portefeuilles** : multiselect « Portefeuilles »
+    (défaut = portefeuille actif), radio de période (6 crans dont « 5 ans »,
+    défaut « 1 an ») ; un fetch `load_history()` par portefeuille.
+  - **Références de marché** : multiselect sur `EVOLUTION_BENCHMARKS` (CAC 40
+    `^FCHI`, S&P 500 `^GSPC`, Nasdaq `^IXIC`, Dow `^DJI`, DAX, Euro Stoxx 50,
+    MSCI World `IWDA.L`, FTSE All-World `VWRL.L`, 4 ETFs PEA — tous validés
+    Yahoo sur 5 ans ; `IWDA.DE`/`URTH.L` sont en 404) ; défauts
+    `EVOLUTION_BENCHMARK_DEFAULTS` = CAC 40 + S&P 500 ; un seul fetch pour
+    l'ensemble des références cochées.
+  - **Périmètre restreint** : les trois facettes (même union que Portefeuille)
+    ont pour options **l'union des portefeuilles sélectionnés** et le
+    périmètre est réappliqué à **chaque** portefeuille ; un portefeuille sans
+    ligne couverte est exclu du comparatif avec la mention « Hors périmètre
+    (aucune ligne couverte) : … » ; le périmètre est rappelé en captions
+    « 🎯 {portefeuille} : … » et tout se recalcule à chaque changement.
+  - Toutes les courbes sont normalisées à 100 (`_base_100()`) et tracées
+    ensemble (`_comparison_chart()`), puis la table `performance_table()` :
+    « Variation période (%) » par série et « Écart vs {référence} (pp) » par
+    référence cochée (« — » pour la référence elle-même). Les écarts sont des
+    **libellés préformatés** (`format_signed`) : une colonne mélangeant str
+    et float est illisible en Arrow.
+  - **Historique insuffisant** : courbe avec moins de 2 points non nuls
+    (`has_enough_history()`) exclue et listée (« Sans historique : … ») ;
+    si plus rien n'est exploitable, « N/A » ; les écarts inconnus restent vides.
+  - **Note méthodologique** (affichée dans les deux sections) : reconstruction
+    quantités actuelles × cours de clôture, base 100 ; les mouvements
+    (achats, ventes, liquidités) ne sont pas pris en compte — l'app ne stocke
+    aucun journal de transactions (un tel journal serait une phase 2).
 - La **🛒 Achat suggéré avec les espèces** est rendue par
   `_render_cash_suggestions()` (détail, après le cash, si `portfolio.cash > 0`).
   Les candidats viennent de `_purchase_candidates()` = renforcements possibles +

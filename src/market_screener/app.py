@@ -72,6 +72,7 @@ from market_screener.navigation import (
     VIEW_IMPORT,
     VIEW_KEY,
     VIEW_LABELS,
+    VIEW_PERFORMANCE,
     VIEW_PORTFOLIO,
     VIEW_SCREENER,
     VIEW_UNIVERSE,
@@ -79,6 +80,7 @@ from market_screener.navigation import (
     go_to,
     open_in_screener,
 )
+from market_screener.performance_view import render_performance_page
 from market_screener.portfolio_view import (
     is_held,
     render_import_page,
@@ -727,6 +729,9 @@ def main() -> None:
         return
     if view == VIEW_PORTFOLIO:
         render_portfolio_page()
+        return
+    if view == VIEW_PERFORMANCE:
+        render_performance_page()
         return
     if view == VIEW_IMPORT:
         render_import_page()
