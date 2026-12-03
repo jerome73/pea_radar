@@ -324,6 +324,26 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   (défaut « 1 an ») ; devises via `pf.fx_symbol()` ; lignes sans historique ou
   sans taux exclues et listées ; « N/A » si rien d'exploitable. Les espèces ne
   sont pas dans la courbe (rappelées en note).
+  - **Facettes en union** (façon moteur de recherche) : trois `st.multiselect`
+    (Domaines, Thèmes PEA, Titres « Nom (TICKER) ») rendus **avant le fetch** ;
+    `filter_evolution_rows()` retient toute ligne couverte par **au moins un**
+    élément coché ; domaine via `allocation.classify()` (même logique que la
+    ventilation), thème via `pea.find(ticker).theme`. Chaque ligne retenue est
+    rattachée à l'élément le plus spécifique (titre > domaine > thème,
+    `EvolutionSelection.element_of`) pour éviter le double-comptage. La
+    caption « 🎯 n lignes sur m retenues — X % de la valeur » liste le
+    périmètre et les titres hors filtre.
+  - **Aires empilées** quand un filtre est actif : `build_evolution_groups()`
+    somme par élément (une colonne, libellé complété du poids % actuel),
+    total en ligne émeraude ; sans filtre la courbe bleue reste inchangée.
+  - **Panneau de comparaison (base 100)** : `_render_evolution_comparison()`
+    superpose les courbes de `EVOLUTION_BENCHMARKS` (curatées et testées
+    Yahoo, `^FCHI` pour le CAC 40), la référence « Portefeuille » (ou
+    « Sélection » si facettes actives) et le domaine du selectbox
+    `evolution-compare-domain` (menu déroulant, composition listée en
+    caption). Tout est normalisé à 100 (`_base_100()`). Un seul appel
+    `load_history()` par run avec l'union des tickers nécessaires
+    (sélection ∪ benchmarks ∪ domaine comparé).
 - La **🛒 Achat suggéré avec les espèces** est rendue par
   `_render_cash_suggestions()` (détail, après le cash, si `portfolio.cash > 0`).
   Les candidats viennent de `_purchase_candidates()` = renforcements possibles +

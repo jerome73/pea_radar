@@ -709,6 +709,145 @@ def test_build_evolution_series_falls_back_to_spot_rate():
     assert series["Valeur (€)"].tolist() == [184.0, 193.2]
 
 
+def _facet_rows() -> list:
+    """Quatre lignes aux domaines et thèmes PEA connus (voir PEA_UNIVERSE)."""
+    return [
+        pf.HoldingValuation(
+            pf.Holding("LVMH", 1, symbol="MC.PA"), value=400.0, weight=0.4
+        ),  # Consommation & Luxe · Qualité
+        pf.HoldingValuation(
+            pf.Holding("Air Liquide", 2, symbol="AI.PA"), value=200.0, weight=0.2
+        ),  # Industrie & Matériaux · Qualité
+        pf.HoldingValuation(
+            pf.Holding("Total", 1, symbol="TTE.PA"), value=300.0, weight=0.3
+        ),  # Énergie & Utilities · Valeur
+        pf.HoldingValuation(
+            pf.Holding("Ipsen", 10, symbol="IPN.PA"), value=100.0, weight=0.1
+        ),  # Biotechnologies · Défensif
+    ]
+
+
+def test_filter_evolution_rows_without_selection_keeps_all():
+    rows = _facet_rows()
+
+    selection = pv.filter_evolution_rows(rows)
+
+    assert not selection.active
+    assert selection.rows == tuple(rows)
+    assert selection.covered_labels == ()
+    assert selection.outside_labels == ()
+    assert selection.weight_percent == pytest.approx(100.0)
+
+
+def test_filter_evolution_rows_unions_across_facets():
+    selection = pv.filter_evolution_rows(
+        _facet_rows(),
+        domains=["Biotechnologies"],
+        themes=["Valeur"],
+        symbols=["MC.PA"],
+    )
+
+    assert selection.active
+    assert {row.holding.symbol for row in selection.rows} == {
+        "MC.PA",
+        "TTE.PA",
+        "IPN.PA",
+    }
+    assert selection.outside_labels == ("Air Liquide",)
+    assert selection.weight_percent == pytest.approx(80.0)
+
+
+def test_filter_evolution_rows_attributes_most_specific_element():
+    selection = pv.filter_evolution_rows(
+        _facet_rows(),
+        domains=["Consommation & Luxe"],
+        themes=["Qualité"],
+        symbols=["MC.PA"],
+    )
+
+    assert {row.holding.symbol for row in selection.rows} == {"MC.PA", "AI.PA"}
+    # Le titre sélectionné prime sur son domaine et son thème.
+    assert selection.element_of["MC.PA"] == "LVMH"
+    # LVMH couverte par son titre, Air Liquide par son thème Qualité.
+    assert selection.element_of["AI.PA"] == "Qualité"
+
+
+def test_build_evolution_groups_sums_by_element_and_total():
+    from market_screener.data import Sourced
+
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
+    stamp = datetime(2026, 11, 29, tzinfo=timezone.utc)
+    rows = _facet_rows()[:3]
+    element_of = {
+        "MC.PA": "LVMH",
+        "AI.PA": "Industrie & Matériaux",
+        "TTE.PA": "Industrie & Matériaux",
+    }
+    histories = {
+        "MC.PA": Sourced(
+            pd.DataFrame({"Close": [500.0, 510.0]}, index=dates), "yfinance", stamp
+        ),
+        "AI.PA": Sourced(
+            pd.DataFrame({"Close": [100.0, 101.0]}, index=dates), "yfinance", stamp
+        ),
+        "TTE.PA": Sourced(
+            pd.DataFrame({"Close": [60.0, 58.0]}, index=dates), "yfinance", stamp
+        ),
+    }
+
+    groups, total, excluded = pv.build_evolution_groups(
+        rows, histories, {}, {}, element_of
+    )
+
+    assert excluded == []
+    assert set(groups.columns) == {"LVMH", "Industrie & Matériaux"}
+    assert groups["LVMH"].tolist() == [500.0, 510.0]
+    assert groups["Industrie & Matériaux"].tolist() == [260.0, 260.0]
+    assert total.tolist() == [760.0, 770.0]
+
+
+def test_build_evolution_groups_propagates_excluded_lines():
+    from market_screener.data import Sourced
+
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
+    stamp = datetime(2026, 11, 29, tzinfo=timezone.utc)
+    rows = _facet_rows()[:2] + [
+        pf.HoldingValuation(
+            pf.Holding("Mystery", 1, symbol="ZZZ.PA"), value=1.0, weight=0.0
+        )
+    ]
+    histories = {
+        "MC.PA": Sourced(
+            pd.DataFrame({"Close": [500.0, 510.0]}, index=dates), "yfinance", stamp
+        ),
+        "AI.PA": Sourced(
+            pd.DataFrame({"Close": [100.0, 101.0]}, index=dates), "yfinance", stamp
+        ),
+    }
+
+    groups, total, excluded = pv.build_evolution_groups(
+        rows, histories, {}, {}, {"MC.PA": "LVMH", "AI.PA": "Qualité"}
+    )
+
+    assert excluded == ["Mystery"]
+    assert set(groups.columns) == {"LVMH", "Qualité"}
+
+
+def test_base_100_normalises_first_value():
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29", "2026-11-30"])
+    series = pd.Series([50.0, 100.0, 75.0], index=dates)
+
+    assert pv._base_100(series).tolist() == [100.0, 200.0, 150.0]
+
+
+def test_evolution_benchmark_defaults_are_known_labels():
+    labels = [name for name, _ in pv.EVOLUTION_BENCHMARKS]
+
+    assert len(labels) == len(set(labels))
+    assert all(symbol for _, symbol in pv.EVOLUTION_BENCHMARKS)
+    assert set(pv.EVOLUTION_BENCHMARK_DEFAULTS) <= set(labels)
+
+
 def test_repartition_lists_unclassified_lines_and_warns():
     at = AppTest.from_string(_VALUATION_SCRIPT).run()
     _assert_no_error(at)
@@ -872,6 +1011,123 @@ def test_evolution_renders_series_metrics_and_period(demo_portfolio, monkeypatch
     assert ("Début de période", "260,00 €", "") in metrics
     captions = " ".join(caption.value for caption in at.caption)
     assert "espèces (0,00 €) non incluses" in captions
+
+
+def _evolution_histories():
+    from market_screener.data import Sourced
+
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29", "2026-11-30"])
+    stamp = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    return {
+        "AI.PA": Sourced(
+            pd.DataFrame({"Close": [100.0, 101.0, 102.0]}, index=dates),
+            "yfinance",
+            stamp,
+        ),
+        "TTE.PA": Sourced(
+            pd.DataFrame({"Close": [60.0, 59.0, 58.0]}, index=dates),
+            "yfinance",
+            stamp,
+        ),
+        "^FCHI": Sourced(
+            pd.DataFrame({"Close": [8000.0, 8050.0, 8100.0]}, index=dates),
+            "yfinance",
+            stamp,
+        ),
+        "^GSPC": Sourced(
+            pd.DataFrame({"Close": [7000.0, 7100.0, 7050.0]}, index=dates),
+            "yfinance",
+            stamp,
+        ),
+    }
+
+
+def test_evolution_facets_render_and_filter_by_symbol(demo_portfolio, monkeypatch):
+    monkeypatch.setattr(
+        pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
+    )
+    histories = _evolution_histories()
+    fetched: list[tuple] = []
+
+    def fake_history(symbols, period):
+        fetched.append(tuple(symbols))
+        return histories
+
+    monkeypatch.setattr(pv, "load_history", fake_history)
+
+    at = AppTest.from_string(
+        _EVOLUTION_SCRIPT.replace("PORTFOLIO_ID", demo_portfolio.id)
+    ).run()
+    _assert_no_error(at)
+
+    assert [item.key for item in at.multiselect] == [
+        "evolution-facet-domains",
+        "evolution-facet-themes",
+        "evolution-facet-symbols",
+        "evolution-benchmarks",
+    ]
+    assert [item.key for item in at.selectbox] == ["evolution-compare-domain"]
+    assert [item.key for item in at.radio] == ["evolution-period"]
+    assert at.radio[0].value == "1 an"
+
+    at.multiselect[2].set_value(["Air Liquide (AI.PA)"]).run()
+    _assert_no_error(at)
+
+    captions = " ".join(caption.value for caption in at.caption)
+    assert "🎯 1 lignes sur 2 retenues — 77 % de la valeur" in captions
+    assert "Air Liquide (Industrie & Matériaux · Qualité)" in captions
+    assert "hors filtre : Total" in captions
+    assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
+    # Un seul fetch : la tranche + les benchmarks cochés par défaut.
+    assert fetched[-1] == ("AI.PA", "^FCHI", "^GSPC")
+
+
+def test_evolution_facets_union_across_domain_and_symbol(demo_portfolio, monkeypatch):
+    """Domaines et titres cochés ensemble → union, pas intersection."""
+    monkeypatch.setattr(
+        pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
+    )
+    monkeypatch.setattr(
+        pv, "load_history", lambda symbols, period: _evolution_histories()
+    )
+
+    at = AppTest.from_string(
+        _EVOLUTION_SCRIPT.replace("PORTFOLIO_ID", demo_portfolio.id)
+    ).run()
+    _assert_no_error(at)
+
+    # L'union « Énergie & Utilities » ∪ « Air Liquide » couvre les deux lignes :
+    # pas de N/A, la sélection est pleine.
+    at.multiselect[0].set_value(["Énergie & Utilities"]).run()
+    at.multiselect[2].set_value(["Air Liquide (AI.PA)"]).run()
+    _assert_no_error(at)
+
+    captions = " ".join(caption.value for caption in at.caption)
+    assert "🎯 2 lignes sur 2 retenues — 100 % de la valeur" in captions
+    assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
+
+
+def test_evolution_comparison_shows_domain_composition(demo_portfolio, monkeypatch):
+    monkeypatch.setattr(
+        pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
+    )
+    monkeypatch.setattr(
+        pv, "load_history", lambda symbols, period: _evolution_histories()
+    )
+
+    at = AppTest.from_string(
+        _EVOLUTION_SCRIPT.replace("PORTFOLIO_ID", demo_portfolio.id)
+    ).run()
+    _assert_no_error(at)
+
+    at.selectbox[0].set_value("Énergie & Utilities").run()
+    _assert_no_error(at)
+
+    markdowns = [item.value for item in at.markdown]
+    assert any("Comparaison (base 100)" in value for value in markdowns)
+    captions = " ".join(caption.value for caption in at.caption)
+    assert "Énergie & Utilities : Total (TTE.PA)" in captions
+    assert "Sans historique" not in captions
 
 
 # --- Achat suggéré avec les espèces ------------------------------------------
