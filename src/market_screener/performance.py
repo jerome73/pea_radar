@@ -2,11 +2,12 @@
 
 Fonctions pures (pas de Streamlit) : reconstruction de la valeur des titres
 (quantités actuelles × clôture), facettes en union, variation de période,
-table d'indicateurs et graphiques Altair.
+table d'indicateurs, note /20 du portefeuille et graphiques Altair.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -30,24 +31,78 @@ EVOLUTION_PERIODS = (
     ("5 ans", "5y"),
 )
 
-#: Références de marché (libellé → symbole Yahoo), testées sur 5 ans.
-EVOLUTION_BENCHMARKS: tuple[tuple[str, str], ...] = (
-    ("CAC 40", "^FCHI"),
-    ("S&P 500", "^GSPC"),
-    ("Nasdaq Composite", "^IXIC"),
-    ("Dow Jones 30", "^DJI"),
-    ("DAX", "^GDAXI"),
-    ("Euro Stoxx 50", "^STOXX50E"),
-    ("MSCI World (ETF)", "IWDA.L"),
-    ("FTSE All-World (ETF)", "VWRL.L"),
-    ("ETF CAC 40 (PEA)", "CW8.PA"),
-    ("ETF S&P 500 (PEA)", "PSP5.PA"),
-    ("ETF Nasdaq-100 (PEA)", "PANX.PA"),
-    ("ETF MSCI Emerging (PEA)", "PAEEM.PA"),
+#: Références de comparaison, groupées (groupe, libellé, symbole Yahoo).
+#: Or et cryptos sont des champs à part de la section « Performance ».
+EVOLUTION_BENCHMARKS: tuple[tuple[str, str, str], ...] = (
+    ("Indices", "CAC 40", "^FCHI"),
+    ("Indices", "S&P 500", "^GSPC"),
+    ("Indices", "Nasdaq Composite", "^IXIC"),
+    ("Indices", "Dow Jones 30", "^DJI"),
+    ("Indices", "Nasdaq 100", "^NDX"),
+    ("Indices", "Russell 2000", "^RUT"),
+    ("Indices", "DAX", "^GDAXI"),
+    ("Indices", "Euro Stoxx 50", "^STOXX50E"),
+    ("Indices", "Stoxx Europe 600", "^STOXXE"),
+    ("Indices", "FTSE 100", "^FTSE"),
+    ("Indices", "IBEX 35", "^IBEX"),
+    ("Indices", "Nikkei 225", "^N225"),
+    ("Indices", "Hang Seng", "^HSI"),
+    ("Indices", "KOSPI", "^KS11"),
+    ("ETF", "MSCI World (ETF)", "IWDA.L"),
+    ("ETF", "FTSE All-World (ETF)", "VWRL.L"),
+    ("ETF", "ETF CAC 40 (PEA)", "CW8.PA"),
+    ("ETF", "ETF S&P 500 (PEA)", "PSP5.PA"),
+    ("ETF", "ETF Nasdaq-100 (PEA)", "PANX.PA"),
+    ("ETF", "ETF MSCI Emerging (PEA)", "PAEEM.PA"),
+    ("Or", "Or (futures COMEX)", "GC=F"),
+    ("Or", "Or (ETF GLD)", "GLD"),
+    ("Cryptos", "Bitcoin (BTC)", "BTC-USD"),
+    ("Cryptos", "Ethereum (ETH)", "ETH-USD"),
+    ("Cryptos", "Solana (SOL)", "SOL-USD"),
+    ("Cryptos", "XRP", "XRP-USD"),
+    ("Cryptos", "Cardano (ADA)", "ADA-USD"),
+    ("Cryptos", "BNB", "BNB-USD"),
 )
 
+#: Groupes de références, dans l'ordre d'affichage des champs.
+BENCHMARK_GROUPS: tuple[str, ...] = tuple(
+    dict.fromkeys(group for group, _, _ in EVOLUTION_BENCHMARKS)
+)
+
+#: Libellé → symbole Yahoo.
+BENCHMARK_BY_NAME: dict[str, str] = {
+    label: symbol for _, label, symbol in EVOLUTION_BENCHMARKS
+}
+
+#: Libellé → groupe d'affichage.
+BENCHMARK_GROUP_OF: dict[str, str] = {
+    label: group for group, label, _ in EVOLUTION_BENCHMARKS
+}
+
 #: Références cochées par défaut dans la section « Performance ».
-EVOLUTION_BENCHMARK_DEFAULTS = ("CAC 40", "S&P 500")
+EVOLUTION_BENCHMARK_DEFAULTS = (
+    "ETF CAC 40 (PEA)",
+    "ETF S&P 500 (PEA)",
+    "ETF MSCI Emerging (PEA)",
+    "ETF Nasdaq-100 (PEA)",
+    "CAC 40",
+)
+
+
+def benchmark_names(group: str | None = None) -> tuple[str, ...]:
+    """Libellés des références, dans l'ordre du catalogue (un groupe ou tous)."""
+    return tuple(
+        label for g, label, _ in EVOLUTION_BENCHMARKS if group is None or g == group
+    )
+
+
+def benchmark_symbols() -> tuple[str, ...]:
+    """Symboles Yahoo de tout le catalogue, sans doublon.
+
+    Permet de vérifier la disponibilité de **toutes** les références en un
+    seul appel ``load_history()`` (même cache ``HISTORY_SECONDS``).
+    """
+    return tuple(dict.fromkeys(symbol for _, _, symbol in EVOLUTION_BENCHMARKS))
 
 
 def _currency_code(currency: str | None) -> str:
@@ -63,7 +118,6 @@ class EvolutionSelection:
 
     active: bool
     rows: tuple[pf.HoldingValuation, ...]
-    element_of: dict[str, str]  # ticker → élément le plus spécifique qui le couvre
     covered_labels: tuple[str, ...]
     outside_labels: tuple[str, ...]
     weight_percent: float | None
@@ -89,9 +143,7 @@ def filter_evolution_rows(
 
     Comme les facettes d'un moteur de recherche : une ligne est retenue si
     elle correspond à **au moins un** élément sélectionné (son domaine,
-    son thème PEA ou son ticker). Chaque ligne retenue est rattachée à
-    l'élément le plus spécifique qui la couvre (titre > domaine > thème),
-    pour l'empilement du graphique. Sans sélection, tout est retenu.
+    son thème PEA ou son ticker). Sans sélection, tout est retenu.
     """
     domain_set = set(domains)
     theme_set = set(themes)
@@ -100,7 +152,6 @@ def filter_evolution_rows(
     }
     active = bool(domain_set or theme_set or symbol_set)
     kept: list[pf.HoldingValuation] = []
-    element_of: dict[str, str] = {}
     covered: list[str] = []
     outside: list[str] = []
     for row in rows:
@@ -122,8 +173,6 @@ def filter_evolution_rows(
             outside.append(label)
             continue
         kept.append(row)
-        if symbol is not None:
-            element_of[symbol] = element
         covered.append(
             f"{label} ({domain}" + (f" · {theme}" if theme is not None else "") + ")"
         )
@@ -131,7 +180,7 @@ def filter_evolution_rows(
     total_value = sum(row.value or 0.0 for row in rows)
     weight = (kept_value / total_value * 100.0) if total_value else None
     return EvolutionSelection(
-        active, tuple(kept), element_of, tuple(covered), tuple(outside), weight
+        active, tuple(kept), tuple(covered), tuple(outside), weight
     )
 
 
@@ -239,33 +288,6 @@ def build_evolution_series(
     )
 
 
-def build_evolution_groups(
-    rows: list[pf.HoldingValuation],
-    histories: dict[str, Sourced[pd.DataFrame]],
-    fx_histories: dict[str, pd.DataFrame],
-    fx_spot: dict[str, float],
-    element_of: dict[str, str],
-) -> tuple[pd.DataFrame, pd.Series, list[str]]:
-    """Valeur par élément de l'union (une colonne) + série totale.
-
-    ``element_of`` mappe chaque ticker à l'élément qui le couvre (titre >
-    domaine > thème) ; un ticker inattendu forme sa propre colonne.
-    """
-    values, excluded = _row_evolution_series(rows, histories, fx_histories, fx_spot)
-    if not values:
-        empty = pd.DataFrame({"Date": pd.Series(dtype="datetime64[ns]")})
-        return empty, pd.Series(dtype="float64"), excluded
-    grouped: dict[str, list[pd.Series]] = {}
-    for symbol, series in values.items():
-        grouped.setdefault(element_of.get(symbol, symbol), []).append(series)
-    frame = (
-        pd.DataFrame({label: sum(parts) for label, parts in grouped.items()})
-        .ffill()
-        .sort_index()
-    )
-    return frame, frame.sum(axis=1), excluded
-
-
 # --- Indicateurs de performance ------------------------------------------------
 
 
@@ -311,70 +333,34 @@ def performance_table(
 # --- Graphiques ----------------------------------------------------------------
 
 
-def _evolution_chart(series: pd.DataFrame) -> alt.Chart:
-    """Aire + ligne pour la valeur des titres dans le temps."""
+def _evolution_chart(
+    series: pd.DataFrame, selection: pd.Series | None = None
+) -> alt.Chart:
+    """Aire + ligne pour la valeur des titres dans le temps.
+
+    ``selection`` (série indexée par date) est superposée en ligne émeraude :
+    l'évolution du périmètre filtré, sur le même graphique et la même période
+    que le portefeuille complet.
+    """
     base = alt.Chart(series).encode(
         x=alt.X("Date:T", title=None),
         y=alt.Y("Valeur (€):Q", title=None),
         tooltip=["Date", "Valeur (€)"],
     )
-    return (
-        base.mark_area(color="#1e88e5", opacity=0.15)
-        + base.mark_line(color="#1e88e5", strokeWidth=2)
-    ).properties(height=280)
-
-
-def _evolution_stacked_chart(
-    frame: pd.DataFrame,
-    total: pd.Series,
-    reference: pd.Series | None = None,
-) -> alt.Chart:
-    """Aires empilées par élément de l'union, total en ligne émeraude.
-
-    ``frame`` : index ``Date``, une colonne par élément (le libellé colonne
-    porte le poids actuel de l'élément, affiché en légende). ``reference``
-    (portefeuille complet) est tracée en ligne bleue en pointillés.
-    """
-    long = (
-        frame.rename_axis("Date")
-        .reset_index()
-        .melt(id_vars="Date", var_name="Élément", value_name="Valeur (€)")
+    chart = base.mark_area(color="#1e88e5", opacity=0.15) + base.mark_line(
+        color="#1e88e5", strokeWidth=2
     )
-    areas = (
-        alt.Chart(long)
-        .encode(
+    if selection is not None and not selection.empty:
+        frame = pd.DataFrame(
+            {"Date": selection.index, "Valeur (€)": selection.round(2).values}
+        )
+        overlay = alt.Chart(frame).encode(
             x=alt.X("Date:T", title=None),
             y=alt.Y("Valeur (€):Q", title=None),
-            color=alt.Color(
-                "Élément:N", legend=alt.Legend(orient="bottom", title=None)
-            ),
-            tooltip=["Date", "Élément", "Valeur (€)"],
+            tooltip=["Date", "Valeur (€)"],
         )
-        .mark_area()
-    )
-    total_line = (
-        alt.Chart(
-            pd.DataFrame({"Date": total.index, "Total (€)": total.round(2).values})
-        )
-        .encode(x=alt.X("Date:T", title=None), y=alt.Y("Total (€):Q"))
-        .mark_line(color="#34D399", strokeWidth=2)
-    )
-    layers = areas + total_line
-    if reference is not None and not reference.empty:
-        ref_line = (
-            alt.Chart(
-                pd.DataFrame(
-                    {
-                        "Date": reference.index,
-                        "Portefeuille (€)": reference.round(2).values,
-                    }
-                )
-            )
-            .encode(x=alt.X("Date:T", title=None), y=alt.Y("Portefeuille (€):Q"))
-            .mark_line(color="#1e88e5", strokeWidth=2, strokeDash=[6, 3])
-        )
-        layers = layers + ref_line
-    return layers.properties(height=280)
+        chart = chart + overlay.mark_line(color="#34D399", strokeWidth=2)
+    return chart.properties(height=280)
 
 
 def _base_100(series: pd.Series) -> pd.Series:
@@ -404,3 +390,223 @@ def _comparison_chart(curves: dict[str, pd.Series]) -> alt.Chart:
         .mark_line(strokeWidth=1.5)
         .properties(height=220)
     )
+
+
+# --- Note du portefeuille sur 20 ----------------------------------------------
+# Calculée sur la fenêtre temporelle sélectionnée. La méthodologie de
+# ``docs_view.py`` est générée depuis ``SCORE_CRITERIA`` : ne pas recopier les
+# seuils ailleurs.
+
+
+#: Base et pente de la note « Performance vs référence » (points par pp d'écart).
+SCORE_PERF_BASE = 10.0
+SCORE_PERF_SLOPE = 0.5
+#: Cibles de la note « Diversité » (nombre de titres / de domaines).
+SCORE_DIVERSITY_TARGET_HOLDINGS = 10
+SCORE_DIVERSITY_TARGET_DOMAINS = 5
+#: Barème « Risque » : volatilité annualisée (%) et drawdown maximal (%).
+SCORE_RISK_VOL_BEST = 10.0  # → 20 points
+SCORE_RISK_VOL_WORST = 30.0  # → 0 point
+SCORE_RISK_DD_BEST = 5.0  # → 20 points
+SCORE_RISK_DD_WORST = 25.0  # → 0 point
+#: Nombre minimal de points de la courbe pour mesurer le risque.
+SCORE_RISK_MIN_POINTS = 30
+#: Barème « Concentration » : poids du plus gros titre (%).
+SCORE_CONCENTRATION_BEST = 5.0  # → 20 points
+SCORE_CONCENTRATION_WORST = 30.0  # → 0 point
+#: Part de la valeur hors euro à partir de laquelle la note « Devises » est 0.
+SCORE_CURRENCY_FOREIGN_NEUTRAL = 50.0
+
+#: Critères de la note /20 (libellé, règle). Source unique interface + docs.
+SCORE_CRITERIA: tuple[tuple[str, str], ...] = (
+    (
+        "Performance vs référence",
+        f"{SCORE_PERF_BASE:.0f} points + {SCORE_PERF_SLOPE:g} point(s) par point "
+        "de pourcentage d'avance sur la première référence cochée (CAC 40 si "
+        "aucune), borné entre 0 et 20.",
+    ),
+    (
+        "Diversité",
+        f"10 points × proportion de titres (plafond "
+        f"{SCORE_DIVERSITY_TARGET_HOLDINGS}) + 10 points × proportion de "
+        f"domaines (plafond {SCORE_DIVERSITY_TARGET_DOMAINS}).",
+    ),
+    (
+        "Risque (fenêtre)",
+        f"Moyenne de deux barèmes : volatilité annualisée "
+        f"({SCORE_RISK_VOL_BEST:g} % → 20 points, {SCORE_RISK_VOL_WORST:g} % → 0) "
+        f"et drawdown maximal ({SCORE_RISK_DD_BEST:g} % → 20 points, "
+        f"{SCORE_RISK_DD_WORST:g} % → 0).",
+    ),
+    (
+        "Concentration",
+        f"Poids du plus gros titre : ≤ {SCORE_CONCENTRATION_BEST:g} % → 20 "
+        f"points, ≥ {SCORE_CONCENTRATION_WORST:g} % → 0 point (linéaire).",
+    ),
+    (
+        "Devises",
+        f"Part de la valeur en euros : 100 % → 20 points, "
+        f"{SCORE_CURRENCY_FOREIGN_NEUTRAL:g} % ou moins → 0 point.",
+    ),
+)
+
+SCORE_CRITERION_NAMES: tuple[str, ...] = tuple(name for name, _ in SCORE_CRITERIA)
+
+
+@dataclass(frozen=True)
+class ScoreItem:
+    """Un critère de la note /20 : score (0–20) ou N/A, avec explication."""
+
+    name: str
+    score: float | None
+    detail: str
+
+
+@dataclass(frozen=True)
+class PortfolioScore:
+    """Note globale /20 = moyenne des critères disponibles."""
+
+    items: tuple[ScoreItem, ...]
+
+    @property
+    def overall(self) -> float | None:
+        available = [item.score for item in self.items if item.score is not None]
+        if not available:
+            return None
+        return sum(available) / len(available)
+
+
+def _score_linear(value: float, best: float, worst: float) -> float:
+    """Barème linéaire : ``best`` → 20 points, ``worst`` → 0 point (borné)."""
+    if worst <= best:
+        return 20.0
+    ratio = (worst - value) / (worst - best)
+    return max(0.0, min(1.0, ratio)) * 20.0
+
+
+def _max_drawdown(values: pd.Series) -> float:
+    """Drawdown maximal en % d'une série de valeurs (0 si aucun)."""
+    if values.empty:
+        return 0.0
+    peak = values.cummax()
+    drawdown = values / peak - 1.0
+    return float(-drawdown.min() * 100.0)
+
+
+def _score_performance(
+    change: float | None,
+    reference_name: str | None,
+    reference_change: float | None,
+) -> ScoreItem:
+    name = "Performance vs référence"
+    if change is None:
+        return ScoreItem(name, None, "Historique du portefeuille insuffisant.")
+    if reference_name is None or reference_change is None:
+        return ScoreItem(name, None, "Aucune référence exploitable.")
+    gap = change - reference_change
+    score = max(0.0, min(20.0, SCORE_PERF_BASE + SCORE_PERF_SLOPE * gap))
+    detail = (
+        f"{change:+.1f} % sur la période, {reference_name} "
+        f"{reference_change:+.1f} % (écart {gap:+.1f} pp)"
+    )
+    return ScoreItem(name, score, detail)
+
+
+def _score_diversity(rows: list[pf.HoldingValuation]) -> ScoreItem:
+    name = "Diversité"
+    if not rows:
+        return ScoreItem(name, None, "Portefeuille vide.")
+    symbols = {row.holding.symbol for row in rows if row.holding.symbol}
+    domains = {
+        allocation.classify(
+            row.holding.symbol, row.holding.name, row.holding.isin, row.holding.domain
+        )
+        for row in rows
+    }
+    score = 10.0 * min(
+        1.0, len(symbols) / SCORE_DIVERSITY_TARGET_HOLDINGS
+    ) + 10.0 * min(1.0, len(domains) / SCORE_DIVERSITY_TARGET_DOMAINS)
+    detail = f"{len(symbols)} titre(s) réparti(s) sur {len(domains)} domaine(s)."
+    return ScoreItem(name, score, detail)
+
+
+def _score_risk(curve: pd.Series | None) -> ScoreItem:
+    name = "Risque (fenêtre)"
+    if curve is None:
+        return ScoreItem(name, None, "Historique du portefeuille insuffisant.")
+    values = curve.dropna()
+    if len(values) < SCORE_RISK_MIN_POINTS:
+        return ScoreItem(
+            name,
+            None,
+            f"Fenêtre trop courte ({len(values)} points) pour mesurer le risque.",
+        )
+    returns = values.pct_change().dropna()
+    volatility = float(returns.std(ddof=1)) * math.sqrt(252) * 100.0
+    drawdown = _max_drawdown(values)
+    score = (
+        _score_linear(volatility, SCORE_RISK_VOL_BEST, SCORE_RISK_VOL_WORST)
+        + _score_linear(drawdown, SCORE_RISK_DD_BEST, SCORE_RISK_DD_WORST)
+    ) / 2.0
+    detail = f"Volatilité annualisée {volatility:.1f} %, drawdown max {drawdown:.1f} %."
+    return ScoreItem(name, score, detail)
+
+
+def _score_concentration(rows: list[pf.HoldingValuation]) -> ScoreItem:
+    name = "Concentration"
+    total = sum(row.value or 0.0 for row in rows)
+    if not total:
+        return ScoreItem(name, None, "Aucune valeur à analyser.")
+    by_symbol: dict[str, float] = {}
+    for row in rows:
+        symbol = row.holding.symbol.strip().upper() if row.holding.symbol else None
+        if symbol:
+            by_symbol[symbol] = by_symbol.get(symbol, 0.0) + (row.value or 0.0)
+    if not by_symbol:
+        return ScoreItem(name, None, "Aucun titre avec un ticker.")
+    largest = max(by_symbol.values()) / total * 100.0
+    score = _score_linear(largest, SCORE_CONCENTRATION_BEST, SCORE_CONCENTRATION_WORST)
+    return ScoreItem(name, score, f"Plus gros titre : {largest:.0f} % de la valeur.")
+
+
+def _score_currency(rows: list[pf.HoldingValuation]) -> ScoreItem:
+    name = "Devises"
+    total = sum(row.value or 0.0 for row in rows)
+    if not total:
+        return ScoreItem(name, None, "Aucune valeur à analyser.")
+    foreign = sum(
+        row.value or 0.0
+        for row in rows
+        if _currency_code(row.currency) not in ("", pf.BASE_CURRENCY)
+    )
+    foreign_share = foreign / total * 100.0
+    score = 20.0 * max(0.0, 1.0 - foreign_share / SCORE_CURRENCY_FOREIGN_NEUTRAL)
+    detail = (
+        "100 % en euros."
+        if not foreign_share
+        else f"{foreign_share:.0f} % de la valeur en devises."
+    )
+    return ScoreItem(name, score, detail)
+
+
+def score_portfolio(
+    rows: list[pf.HoldingValuation],
+    curve: pd.Series | None,
+    reference_name: str | None,
+    reference_change: float | None,
+) -> PortfolioScore:
+    """Note /20 d'un portefeuille sur la fenêtre de sa courbe reconstruite.
+
+    ``curve`` est la série de valeur du portefeuille (indexée par date) ;
+    ``reference_change`` la variation (%) de la première référence cochée sur
+    la même fenêtre (``reference_name`` ``None`` si aucune n'est exploitable).
+    """
+    change = curve_return(curve) if curve is not None else None
+    items = (
+        _score_performance(change, reference_name, reference_change),
+        _score_diversity(rows),
+        _score_risk(curve),
+        _score_concentration(rows),
+        _score_currency(rows),
+    )
+    return PortfolioScore(items)

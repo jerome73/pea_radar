@@ -1,4 +1,4 @@
-"""Tests de la vue « Performance » : comparatif portefeuilles, indices et périmètre."""
+"""Tests de la vue « Performance » : comparatif portefeuilles, références, note /20."""
 
 from __future__ import annotations
 
@@ -26,8 +26,12 @@ CLOSES = {
     "MC.PA": [200.0, 202.0, 204.0],  # +2,0 %
     "AI.PA": [100.0, 101.0, 102.0],  # +2,0 %
     "TTE.PA": [60.0, 59.0, 58.0],  # -3,3 %
-    "^FCHI": [8000.0, 8050.0, 8100.0],  # +1,0 %
+    "^FCHI": [8000.0, 8040.0, 8080.0],  # +1,0 %
     "^GSPC": [7000.0, 7100.0, 7050.0],  # +0,7 %
+    "CW8.PA": [100.0, 100.5, 101.0],  # +1,0 %
+    "PSP5.PA": [100.0, 101.0, 102.0],  # +2,0 %
+    "PANX.PA": [100.0, 99.0, 99.5],  # -0,5 %
+    "PAEEM.PA": [100.0, 100.8, 101.6],  # +1,6 %
 }
 
 
@@ -102,32 +106,106 @@ def test_performance_page_renders_default_comparison(demo_portfolios, monkeypatc
     assert "📊 Performance" in [item.value for item in at.subheader]
     assert at.radio[0].key == "performance-period"
     assert at.radio[0].value == "1 an"
-    assert [item.key for item in at.multiselect] == [
+    # Un champ de références par groupe (Indices, ETF, Or, Cryptos).
+    fields = {item.key: item for item in at.multiselect}
+    assert list(fields) == [
         "performance-portfolios",
-        "performance-benchmarks",
-        "performance-facet-domains",
-        "performance-facet-themes",
-        "performance-facet-symbols",
+        "performance-benchmarks-Indices",
+        "performance-benchmarks-Or",
+        "performance-benchmarks-ETF",
+        "performance-benchmarks-Cryptos",
     ]
-    # Défauts : portefeuille actif + CAC 40 / S&P 500.
-    assert at.multiselect[0].value == ["PEA principal"]
-    assert at.multiselect[1].value == ["CAC 40", "S&P 500"]
-    # Un fetch par portefeuille, puis un seul fetch pour les références.
-    assert fetched == [(("MC.PA",), "1y"), (("^FCHI", "^GSPC"), "1y")]
-    assert len(at.dataframe) == 1
+    # Défauts : portefeuille actif + les cinq références cochées par défaut
+    # (les or et cryptos n'ont pas d'historique dans le faux, donc vides).
+    assert fields["performance-portfolios"].value == ["PEA principal"]
+    assert fields["performance-benchmarks-Indices"].value == ["CAC 40"]
+    assert set(fields["performance-benchmarks-ETF"].value) == {
+        "ETF CAC 40 (PEA)",
+        "ETF S&P 500 (PEA)",
+        "ETF Nasdaq-100 (PEA)",
+        "ETF MSCI Emerging (PEA)",
+    }
+    assert fields["performance-benchmarks-Or"].value == []
+    assert fields["performance-benchmarks-Cryptos"].value == []
+    # Un seul fetch groupé pour les références, puis un fetch par portefeuille.
+    assert fetched[0] == (pview.benchmark_symbols(), "1y")
+    assert fetched[1] == (("MC.PA",), "1y")
+    assert len(at.dataframe) == 2
     table = at.dataframe[0].value
     assert list(table.columns) == [
         "Série",
         "Variation période (%)",
         "Écart vs CAC 40 (pp)",
-        "Écart vs S&P 500 (pp)",
+        "Écart vs ETF CAC 40 (PEA) (pp)",
+        "Écart vs ETF S&P 500 (PEA) (pp)",
+        "Écart vs ETF MSCI Emerging (PEA) (pp)",
+        "Écart vs ETF Nasdaq-100 (PEA) (pp)",
     ]
-    assert table["Série"].tolist() == ["PEA principal", "CAC 40", "S&P 500"]
+    assert table["Série"].tolist() == [
+        "PEA principal",
+        "CAC 40",
+        "ETF CAC 40 (PEA)",
+        "ETF S&P 500 (PEA)",
+        "ETF MSCI Emerging (PEA)",
+        "ETF Nasdaq-100 (PEA)",
+    ]
     row = table[table["Série"] == "PEA principal"].iloc[0]
     assert row["Variation période (%)"] == pytest.approx(2.0)
-    assert row["Écart vs CAC 40 (pp)"] == "+0,8"
+    assert row["Écart vs CAC 40 (pp)"] == "+1,0"
     captions = " ".join(caption.value for caption in at.caption)
     assert "Méthode : reconstruction quantités actuelles" in captions
+
+
+def test_performance_page_renders_score(demo_portfolios, monkeypatch):
+    """Note /20 sur la fenêtre : critères, N/A sur fenêtre courte, explication."""
+    monkeypatch.setattr(pview, "compute", _fake_compute())
+    monkeypatch.setattr(pview, "load_history", _fake_history()[0])
+
+    at = AppTest.from_string(_PERFORMANCE_SCRIPT).run()
+    _assert_no_error(at)
+
+    assert "🎯 Note du portefeuille sur 20" in [item.value for item in at.subheader]
+    score_table = at.dataframe[1].value
+    assert score_table["Critère"].tolist() == [
+        "Performance vs référence",
+        "Diversité",
+        "Risque (fenêtre)",
+        "Concentration",
+        "Devises",
+        "Global",
+    ]
+    # +2,0 % vs CAC 40 +1,0 % → 10,5 ; un titre / un domaine → 3,0 ;
+    # 3 points de courbe → risque N/A ; 100 % concentré → 0,0 ; 100 % EUR → 20,0.
+    assert score_table["PEA principal"].tolist() == [
+        "10.5",
+        "3.0",
+        "N/A",
+        "0.0",
+        "20.0",
+        "8.4",
+    ]
+    assert any(
+        "PEA principal : explication de la note" in expander.label
+        for expander in at.expander
+    )
+    captions = " ".join(caption.value for caption in at.caption)
+    assert "Note /20 calculée sur la période sélectionnée" in captions
+
+
+def test_performance_page_hides_references_without_curve(demo_portfolios, monkeypatch):
+    """Une référence sans historique sur la période n'est pas proposée."""
+    closes = {symbol: values for symbol, values in CLOSES.items() if symbol != "^GSPC"}
+    monkeypatch.setattr(pview, "compute", _fake_compute())
+    monkeypatch.setattr(pview, "load_history", _fake_history(closes)[0])
+
+    at = AppTest.from_string(_PERFORMANCE_SCRIPT).run()
+    _assert_no_error(at)
+
+    indices = at.multiselect[1]
+    assert "S&P 500" not in indices.options
+    assert "CAC 40" in indices.options
+    table = at.dataframe[0].value
+    assert "S&P 500" not in table["Série"].tolist()
 
 
 def test_performance_page_switches_period_to_five_years(demo_portfolios, monkeypatch):
@@ -142,36 +220,10 @@ def test_performance_page_switches_period_to_five_years(demo_portfolios, monkeyp
     _assert_no_error(at)
 
     # Le dernier run a tout refetché sur 5 ans.
-    assert fetched[-2:] == [(("MC.PA",), "5y"), (("^FCHI", "^GSPC"), "5y")]
-
-
-def test_performance_page_applies_scope_to_each_portfolio(demo_portfolios, monkeypatch):
-    """Le périmètre s'applique à chaque portefeuille ; celui sans ligne est exclu."""
-    monkeypatch.setattr(pview, "compute", _fake_compute())
-    monkeypatch.setattr(pview, "load_history", _fake_history()[0])
-
-    at = AppTest.from_string(_PERFORMANCE_SCRIPT).run()
-    _assert_no_error(at)
-
-    at.multiselect[0].set_value(["PEA principal", "Portefeuille démo"]).run()
-    _assert_no_error(at)
-    # Facettes calculées sur l'union des deux portefeuilles.
-    assert "Énergie & Utilities" in at.multiselect[2].options
-    at.multiselect[2].set_value(["Énergie & Utilities"]).run()
-    _assert_no_error(at)
-
-    table = at.dataframe[0].value
-    # « PEA principal » n'a aucun titre de ce domaine : exclu du comparatif.
-    assert table["Série"].tolist() == ["Portefeuille démo", "CAC 40", "S&P 500"]
-    row = table[table["Série"] == "Portefeuille démo"].iloc[0]
-    assert row["Variation période (%)"] == pytest.approx(-3.3)
-    captions = " ".join(caption.value for caption in at.caption)
-    assert "🎯 Portefeuille démo : 1 lignes sur 2 retenues — 50 % de la valeur" in (
-        captions
-    )
-    assert "Total (Énergie & Utilities · Valeur)" in captions
-    assert "hors périmètre : Air Liquide" in captions
-    assert "Hors périmètre (aucune ligne couverte) : PEA principal." in captions
+    assert fetched[-2:] == [
+        (pview.benchmark_symbols(), "5y"),
+        (("MC.PA",), "5y"),
+    ]
 
 
 def test_performance_page_reports_missing_history(demo_portfolios, monkeypatch):
@@ -183,5 +235,8 @@ def test_performance_page_reports_missing_history(demo_portfolios, monkeypatch):
 
     assert any("N/A" in info.value for info in at.info)
     assert not at.dataframe
+    # Aucune référence sans historique n'est proposée comme option.
+    for field in at.multiselect[1:]:
+        assert field.options == []
     captions = " ".join(caption.value for caption in at.caption)
-    assert "Sans historique : PEA principal, CAC 40, S&P 500." in captions
+    assert "Sans historique : PEA principal." in captions

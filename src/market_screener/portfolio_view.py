@@ -61,6 +61,8 @@ from market_screener.navigation import (
 # API de performance partagée avec la section « Performance » (réexportée
 # pour les vues et tests existants).
 from market_screener.performance import (  # noqa: F401
+    BENCHMARK_BY_NAME,
+    BENCHMARK_GROUPS,
     EVOLUTION_BENCHMARK_DEFAULTS,
     EVOLUTION_BENCHMARKS,
     EVOLUTION_PERIODS,
@@ -70,14 +72,15 @@ from market_screener.performance import (  # noqa: F401
     _currency_code,
     _evolution_chart,
     _evolution_facet_options,
-    _evolution_stacked_chart,
     _row_domain_theme,
-    build_evolution_groups,
+    benchmark_names,
+    benchmark_symbols,
     build_evolution_series,
     curve_return,
     filter_evolution_rows,
     has_enough_history,
     performance_table,
+    score_portfolio,
 )
 from market_screener.refresh import data_stamp, render_refresh_button, sources_line
 from market_screener.watchlist import normalise_symbol
@@ -346,7 +349,7 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
         st.caption(scope)
     chart_rows = list(selection.rows) if selection.active else rows
     covered_symbols = {r.holding.symbol for r in chart_rows if r.holding.symbol}
-    # Avec des facettes, la courbe du portefeuille complet sert de référence :
+    # Avec des facettes, la courbe du portefeuille complet reste affichée :
     # il faut aussi l'historique des lignes hors périmètre.
     needed_symbols = (
         covered_symbols | set(symbols) if selection.active else covered_symbols
@@ -365,72 +368,61 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
     )
     fx_histories = load_fx_history(currencies, period) if currencies else {}
     fx_spot = load_fx(currencies).value if currencies else {}
+    full_series, excluded = build_evolution_series(
+        rows, histories, fx_histories, fx_spot
+    )
+    if full_series.empty:
+        st.info(
+            "N/A — aucun historique disponible pour ce portefeuille sur cette période."
+        )
+        if excluded:
+            st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
+        return
+    full_values = full_series.set_index("Date")["Valeur (€)"]
+    selection_values: pd.Series | None = None
     if selection.active:
-        groups, total, excluded = build_evolution_groups(
-            chart_rows, histories, fx_histories, fx_spot, selection.element_of
+        selection_series, selection_excluded = build_evolution_series(
+            chart_rows, histories, fx_histories, fx_spot
         )
-        if groups.empty:
-            st.info(
-                "N/A — aucun historique disponible pour cette sélection sur cette "
-                "période."
+        if not selection_series.empty:
+            # Index en date (et non RangeIndex) pour que la ligne émeraude
+            # s'aligne sur l'axe temporel du portefeuille complet.
+            selection_values = selection_series.set_index("Date")["Valeur (€)"]
+        st.caption(
+            "Titres inclus dans le calcul : "
+            + " · ".join(
+                dict.fromkeys(
+                    f"{row.holding.name} ({row.holding.symbol})"
+                    for row in chart_rows
+                    if row.holding.symbol
+                )
             )
-            if excluded:
-                st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
-            return
-        priced = total.dropna()
-        if priced.empty:
-            st.info(
-                "N/A — aucun historique exploitable pour cette sélection sur "
-                "cette période."
-            )
-            if excluded:
-                st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
-            return
-        grand_value = float(priced.iloc[-1])
-        if grand_value:
-            shares = {
-                item: float(groups[item].dropna().iloc[-1]) / grand_value * 100.0
-                for item in groups.columns
-            }
-            groups = groups.rename(
-                columns={
-                    item: f"{item} ({share:.0f} %)" for item, share in shares.items()
-                }
-            )
-        selection_first = float(priced.iloc[0])
-        selection_last = grand_value
-        full_series, _ = build_evolution_series(rows, histories, fx_histories, fx_spot)
-        # Index en date (et non RangeIndex) pour que la référence bleue
-        # s'aligne sur l'axe temporel des aires empilées.
-        full_values = (
-            full_series.set_index("Date")["Valeur (€)"]
-            if not full_series.empty
-            else None
+            + "."
         )
-        chart = _evolution_stacked_chart(groups, total, reference=full_values)
-    else:
-        series, excluded = build_evolution_series(
-            rows, histories, fx_histories, fx_spot
-        )
-        if series.empty:
-            st.info(
-                "N/A — aucun historique disponible pour ce portefeuille "
-                "sur cette période."
+        if selection_excluded:
+            st.caption(
+                "Sélection — lignes sans historique : "
+                + ", ".join(selection_excluded)
+                + "."
             )
-            if excluded:
-                st.caption("Lignes sans historique : " + ", ".join(excluded) + ".")
-            return
-        full_values = series["Valeur (€)"]
-        chart = _evolution_chart(series)
-    full_priced = full_values.dropna() if full_values is not None else None
-    full_first = float(full_priced.iloc[0]) if full_priced is not None else None
-    full_last = float(full_priced.iloc[-1]) if full_priced is not None else None
+    chart = _evolution_chart(full_series, selection=selection_values)
+    full_priced = full_values.dropna()
+    full_first = float(full_priced.iloc[0]) if not full_priced.empty else None
+    full_last = float(full_priced.iloc[-1]) if not full_priced.empty else None
     if selection.active:
-        selection_change = (
-            (selection_last - selection_first) / selection_first
-            if selection_first
-            else None
-        )
+        selection_first: float | None = None
+        selection_last: float | None = None
+        selection_change: float | None = None
+        if selection_values is not None:
+            sel_priced = selection_values.dropna()
+            selection_first = (
+                float(sel_priced.iloc[0]) if not sel_priced.empty else None
+            )
+            selection_last = (
+                float(sel_priced.iloc[-1]) if not sel_priced.empty else None
+            )
+            if selection_first:
+                selection_change = (selection_last - selection_first) / selection_first
         full_change = (
             (full_last - full_first) / full_first
             if full_first is not None and full_first
@@ -449,7 +441,7 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
         value_sel_col, start_sel_col = st.columns([2, 1], vertical_alignment="center")
         value_sel_col.metric(
             f"Valeur de la sélection · {label}",
-            format_euros(selection_last),
+            format_euros(selection_last) if selection_last is not None else "—",
             delta=(
                 format_percent(selection_change)
                 if selection_change is not None
@@ -457,7 +449,8 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
             ),
         )
         start_sel_col.metric(
-            "Début de période (sélection)", format_euros(selection_first)
+            "Début de période (sélection)",
+            format_euros(selection_first) if selection_first is not None else "—",
         )
     else:
         first = full_first
@@ -479,9 +472,14 @@ def _render_evolution(portfolio: pf.Portfolio) -> None:
         notes.append("Lignes sans historique exclues : " + ", ".join(excluded) + ".")
     if selection.active:
         notes.append(
-            "Aires empilées = périmètre sélectionné ; ligne bleue en pointillés "
-            "= portefeuille complet."
+            "Ligne émeraude = périmètre filtré ; aire + ligne bleue = "
+            "portefeuille complet (même période)."
         )
+        if selection_values is None:
+            notes.append(
+                "Sélection sans historique exploitable : seule la courbe du "
+                "portefeuille complet est affichée."
+            )
     st.caption(" ".join(notes))
 
 

@@ -42,10 +42,17 @@ def test_home_page_renders_welcome_and_sections():
     assert "sans clé API" in captions
 
 
-def test_home_page_lists_the_five_sections():
+def test_home_page_lists_the_six_sections():
     at = _run()
     body = "\n".join(markdown.value for markdown in at.markdown)
-    for section in ("Idées", "Alertes", "Portefeuille", "Screener", "Univers PEA"):
+    for section in (
+        "Idées",
+        "Alertes",
+        "Portefeuille",
+        "Performance",
+        "Screener",
+        "Univers PEA",
+    ):
         assert section in body
 
 
@@ -54,6 +61,7 @@ def test_home_ctas_navigate_to_each_view():
     for key, view in (
         ("home-go-ideas", "ideas"),
         ("home-go-portfolio", "portfolio"),
+        ("home-go-performance", "performance"),
         ("home-go-alerts", "alerts"),
     ):
         button = [item for item in at.button if item.key == key]

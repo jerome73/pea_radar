@@ -121,8 +121,8 @@ src/market_screener/
 ├── portfolio.py      # Portefeuilles, import PEA, budget, espèces, tirage, valorisation, plan d'achat (pur)
 ├── portfolio_store.py# Registre, migration JSON, session active, espèces, snapshots
 ├── portfolio_view.py # Vues Streamlit : sélecteur, détail, évolution, achat espèces, édition lignes/espèces, import
-├── performance.py    # Logique pure de performance : périodes, benchmarks, facettes, courbes, table (sans Streamlit)
-├── performance_view.py # Page « 📊 Performance » : comparaison multi-portefeuilles, indices/ETFs, périmètre
+├── performance.py    # Logique pure de performance : périodes, benchmarks groupés, courbes, table, note /20 (sans Streamlit)
+├── performance_view.py # Page « 📊 Performance » : comparaison multi-portefeuilles, indices/ETFs/or/cryptos, note /20
 ├── navigation.py     # Navigation (segmented control), vue courante et ouverture d'un ticker
 ├── refresh.py        # Rafraîchissement et horodatage (data_stamp) des panels
 ├── sources_view.py   # Panneau « Sources & quotas »
@@ -332,50 +332,64 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
     (Domaines, Thèmes PEA, Titres « Nom (TICKER) ») rendus **avant le fetch** ;
     `filter_evolution_rows()` retient toute ligne couverte par **au moins un**
     élément coché ; domaine via `allocation.classify()` (même logique que la
-    ventilation), thème via `pea.find(ticker).theme`. Chaque ligne retenue est
-    rattachée à l'élément le plus spécifique (titre > domaine > thème,
-    `EvolutionSelection.element_of`) pour éviter le double-comptage. La
-    caption « 🎯 n lignes sur m retenues — X % de la valeur » liste le
-    périmètre et les titres hors filtre.
-  - **Aires empilées** quand un filtre est actif : `build_evolution_groups()`
-    somme par élément (une colonne, libellé complété du poids % actuel),
-    total en ligne émeraude. La courbe du **portefeuille complet** reste
-    tracée en **ligne bleue en pointillés** (paramètre `reference=` de
-    `_evolution_stacked_chart()`, `strokeDash=[6, 3]`) ; sans filtre la
-    courbe bleue simple (`_evolution_chart()`) est inchangée. Un seul appel
-    `load_history()` par run sur l'union des tickers (périmètre ∪
-    portefeuille complet, d'où l'historique de la référence).
+    ventilation), thème via `pea.find(ticker).theme`. La caption « 🎯 n lignes
+    sur m retenues — X % de la valeur » liste le périmètre et les titres hors
+    filtre.
+  - **Graphique unique avec overlay** quand un filtre est actif : la courbe du
+    **portefeuille complet** (aire + ligne bleue `_evolution_chart()`) reste
+    toujours tracée, et la somme de l'union des valeurs sélectionnées est
+    superposée en **ligne émeraude** (`_evolution_chart(series, selection=)`).
+    Une caption « Titres inclus dans le calcul : Nom (TICKER) · … » liste
+    explicitement le périmètre ; si la sélection n'a pas d'historique
+    exploitable, seul le portefeuille complet est affiché avec une note. Un
+    seul appel `load_history()` par run sur l'union des tickers (périmètre ∪
+    portefeuille complet, d'où l'historique des lignes hors périmètre).
   - **Double métriques** quand un filtre est actif : « Valeur des titres ·
     {période} » (portefeuille intégral) **et** « Valeur de la sélection ·
     {période} » (périmètre facettes), chacune avec son « Début de période » et
-    sa variation en delta.
-  - ⚠️ `build_evolution_series()` / `build_evolution_groups()` renvoient la
+    sa variation en delta (« — » si la sélection n'est pas valorisable).
+  - ⚠️ `build_evolution_series()` renvoie la
     **Date en colonne** (RangeIndex). Toute courbe réutilisée en `pd.Series`
-    (référence bleue, courbes base 100) doit repasser par `set_index("Date")`,
+    (l'overlay émeraude, courbes base 100) doit repasser par `set_index("Date")`,
     sinon les index mixtes (int vs Timestamp) cassent silencieusement
     l'alignement des courbes et la sérialisation Arrow.
 - La page **📊 Performance** (`performance_view.render_performance_page()`,
   vue `VIEW_PERFORMANCE` placée juste après « Portefeuille » dans la
   navigation) compare des portefeuilles entre eux et avec des références de
-  marché, sur le portefeuille entier ou sur un périmètre restreint. La
-  logique pure (périodes, benchmarks, facettes, courbes, table) est dans
-  `performance.py` — **sans Streamlit** ; `portfolio_view.py` **ré-exporte**
-  ces noms pour les vues et tests existants (aucune duplication).
+  marché, sur le portefeuille entier. La logique pure (périodes, benchmarks,
+  courbes, table, note) est dans `performance.py` — **sans Streamlit** ;
+  `portfolio_view.py` **ré-exporte** ces noms pour les vues et tests
+  existants (aucune duplication).
   - **Comparaison des portefeuilles** : multiselect « Portefeuilles »
     (défaut = portefeuille actif), radio de période (6 crans dont « 5 ans »,
     défaut « 1 an ») ; un fetch `load_history()` par portefeuille.
-  - **Références de marché** : multiselect sur `EVOLUTION_BENCHMARKS` (CAC 40
-    `^FCHI`, S&P 500 `^GSPC`, Nasdaq `^IXIC`, Dow `^DJI`, DAX, Euro Stoxx 50,
-    MSCI World `IWDA.L`, FTSE All-World `VWRL.L`, 4 ETFs PEA — tous validés
-    Yahoo sur 5 ans ; `IWDA.DE`/`URTH.L` sont en 404) ; défauts
-    `EVOLUTION_BENCHMARK_DEFAULTS` = CAC 40 + S&P 500 ; un seul fetch pour
-    l'ensemble des références cochées.
-  - **Périmètre restreint** : les trois facettes (même union que Portefeuille)
-    ont pour options **l'union des portefeuilles sélectionnés** et le
-    périmètre est réappliqué à **chaque** portefeuille ; un portefeuille sans
-    ligne couverte est exclu du comparatif avec la mention « Hors périmètre
-    (aucune ligne couverte) : … » ; le périmètre est rappelé en captions
-    « 🎯 {portefeuille} : … » et tout se recalcule à chaque changement.
+  - **Références de marché groupées** : **quatre champs** —
+    `BENCHMARK_GROUPS` = Indices, ETF, Or, Cryptos (grille 2×2) — options
+    dérivées de `EVOLUTION_BENCHMARKS` (28 entrées `(groupe, libellé,
+    symbole Yahoo)` : 14 indices dont Nasdaq 100, Russell 2000, Stoxx Europe
+    600, FTSE 100, IBEX 35, Nikkei 225, Hang Seng, KOSPI ; 6 ETF dont 4 PEA ;
+    2 or `GC=F` / `GLD` ; 6 cryptos BTC, ETH, SOL, XRP, ADA, BNB — tous
+    validés Yahoo sur 1 an ; `XAUUSD=X`, `PGGE.PA`, `000300.SS` sont en 404,
+    donc exclus) ; défauts `EVOLUTION_BENCHMARK_DEFAULTS` = 4 ETFs PEA +
+    CAC 40 (or et cryptos non cochés par défaut).
+  - **Disponibilité** : un fetch **groupé** `load_history(benchmark_symbols(),
+    period)` d'abord (même cache `HISTORY_SECONDS`, réutilisé par les
+    courbes) ; une référence n'est proposée que si `has_enough_history()` est
+    vrai sur la période ; la sélection est croisée avec les disponibles et
+    une référence cochée sans données est listée « Sans historique ».
+  - **Note du portefeuille /20** (`score_portfolio()`) : calculée **sur la
+    période sélectionnée**, décomposée en 5 critères notés 0–20 dont
+    `SCORE_CRITERIA` est la source unique interface + docs. Performance vs
+    référence : 10 points + 0,5 point par pp d'avance sur la première
+    référence cochée (CAC 40 si aucune), borné 0–20 ; Diversité :
+    10×min(1, titres/10) + 10×min(1, domaines/5) ; Risque (fenêtre) : moyenne
+    des barèmes volatilité annualisée (écart-type × √252) et drawdown max,
+    N/A si moins de 30 points ; Concentration : poids du plus gros titre
+    (≤ 5 % → 20, ≥ 30 % → 0) ; Devises : part en euros (100 % → 20,
+    ≤ 50 % → 0). Global = moyenne des critères disponibles, N/A exclus et
+    expliqués ; les seuils sont les constantes `SCORE_*`. Rendu : table aux
+    cellules toutes strings (piège Arrow) + expander d'explication par
+    portefeuille.
   - Toutes les courbes sont normalisées à 100 (`_base_100()`) et tracées
     ensemble (`_comparison_chart()`), puis la table `performance_table()` :
     « Variation période (%) » par série et « Écart vs {référence} (pp) » par
@@ -435,8 +449,10 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   (tooltip des barres) et la documentation dérivent de ces constantes.
 - `docs_view.py` dérive les types de portefeuille de `pf.PortfolioKind`, les
   limites du tirage de `pf.RANDOM_MAX_*`, les périodes d'évolution de
-  `portfolio_view.EVOLUTION_PERIODS` et les cinq crans d'achat de
-  `pf.PURCHASE_PROFILE_STOPS` : ne pas recopier ces valeurs en dur.
+  `portfolio_view.EVOLUTION_PERIODS`, les cinq crans d'achat de
+  `pf.PURCHASE_PROFILE_STOPS`, le catalogue des références de
+  `performance.EVOLUTION_BENCHMARKS` et les critères de la note /20 de
+  `performance.SCORE_CRITERIA` : ne pas recopier ces valeurs en dur.
 
 ## Identité produit
 

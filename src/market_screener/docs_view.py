@@ -16,6 +16,7 @@ from market_screener import (
     analysis,
     cache_policy,
     pea,
+    performance,
     portfolio_view,
     screening,
 )
@@ -168,7 +169,29 @@ def _render_features() -> None:
             "taux de change historique, ou au taux spot si l'historique manque. "
             "Les lignes sans historique sont exclues et listées. Si rien n'est "
             "exploitable, la section affiche « N/A ». La variation sur la "
-            "période est indiquée en delta. Indication, pas un conseil en "
+            "période est indiquée en delta. Un filtre (domaines, thèmes PEA, "
+            "titres) superpose une **courbe émeraude** : la somme de l'union de "
+            "toutes les valeurs sélectionnées, sur le même graphique et la même "
+            "période que la courbe du portefeuille complet (toujours affichée) ; "
+            "une caption liste explicitement les titres inclus dans le calcul. "
+            "Indication, pas un conseil en investissement.",
+        ),
+        (
+            "📊 Performance — comparaison et note /20",
+            "Comparaison de plusieurs portefeuilles entre eux et avec des "
+            "références de marché groupées en quatre champs — "
+            + ", ".join(portfolio_view.BENCHMARK_GROUPS)
+            + " — sur la période choisie (défaut « 1 an »). Une référence n'est "
+            "proposée que si son historique est exploitable sur la période "
+            "(au moins deux points de cours) ; une référence cochée sans "
+            "données est exclue des courbes et listée « Sans historique ». Les "
+            "courbes sont réinitialisées à 100 au début de période ; la table "
+            "donne la variation de période et l'écart en points de pourcentage "
+            "par référence cochée. Une **note globale /20** par portefeuille, "
+            "calculée sur la période sélectionnée, décompose : "
+            + ", ".join(name for name, _ in performance.SCORE_CRITERIA)
+            + " ; un critère N/A (fenêtre trop courte, données insuffisantes) "
+            "est exclu de la moyenne. Indication, pas un conseil en "
             "investissement.",
         ),
         (
@@ -468,6 +491,45 @@ def _render_methodology() -> None:
         "premier et le dernier point disponibles. Les historiques utilisent le "
         f"cache de {_hours(cache_policy.HISTORY_SECONDS)} (même TTL que les "
         "autres historiques)."
+    )
+    st.caption(
+        "Avec un filtre actif, une courbe émeraude superpose la somme de "
+        "l'union des valeurs sélectionnées (`build_evolution_series()` sur les "
+        "lignes retenues, même graphique et même période) ; la courbe du "
+        "portefeuille complet (aire + ligne bleue) reste toujours tracée, une "
+        "caption liste explicitement les titres inclus dans le calcul et la "
+        "double métrique porte les deux périmètres. Sans historique exploitable "
+        "pour la sélection, seul le portefeuille complet est affiché, avec une "
+        "note."
+    )
+
+    st.subheader("Références de comparaison")
+    benchmark_rows = [
+        {"Groupe": group, "Libellé": label, "Symbole Yahoo": symbol}
+        for group, label, symbol in performance.EVOLUTION_BENCHMARKS
+    ]
+    st.dataframe(pd.DataFrame(benchmark_rows), hide_index=True, width="stretch")
+    st.caption(
+        "Références cochées par défaut : "
+        + ", ".join(performance.EVOLUTION_BENCHMARK_DEFAULTS)
+        + ". Une référence n'est proposée dans son champ que si son historique "
+        "sur la période choisie est exploitable (au moins deux points non nuls, "
+        "`has_enough_history()`) ; tous les symboles du catalogue sont fetchés "
+        f"en un seul appel `load_history()` (cache de "
+        f"{_hours(cache_policy.HISTORY_SECONDS)}), réutilisé par les courbes."
+    )
+
+    st.subheader("Note du portefeuille /20")
+    score_rows = [
+        {"Critère": name, "Règle": rule} for name, rule in performance.SCORE_CRITERIA
+    ]
+    st.dataframe(pd.DataFrame(score_rows), hide_index=True, width="stretch")
+    st.caption(
+        "Note globale = moyenne des critères disponibles, calculée sur la "
+        "période sélectionnée. Un critère N/A (fenêtre trop courte pour le "
+        "risque, historique insuffisant) est exclu de la moyenne et expliqué "
+        "dès le détail. La performance est mesurée contre la première "
+        "référence cochée (CAC 40 si aucune n'est cochée)."
     )
     st.caption(
         "Toile d'araignée : les cinq axes famille sont la part des titres "

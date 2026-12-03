@@ -757,82 +757,6 @@ def test_filter_evolution_rows_unions_across_facets():
     assert selection.weight_percent == pytest.approx(80.0)
 
 
-def test_filter_evolution_rows_attributes_most_specific_element():
-    selection = pv.filter_evolution_rows(
-        _facet_rows(),
-        domains=["Consommation & Luxe"],
-        themes=["Qualité"],
-        symbols=["MC.PA"],
-    )
-
-    assert {row.holding.symbol for row in selection.rows} == {"MC.PA", "AI.PA"}
-    # Le titre sélectionné prime sur son domaine et son thème.
-    assert selection.element_of["MC.PA"] == "LVMH"
-    # LVMH couverte par son titre, Air Liquide par son thème Qualité.
-    assert selection.element_of["AI.PA"] == "Qualité"
-
-
-def test_build_evolution_groups_sums_by_element_and_total():
-    from market_screener.data import Sourced
-
-    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
-    stamp = datetime(2026, 11, 29, tzinfo=timezone.utc)
-    rows = _facet_rows()[:3]
-    element_of = {
-        "MC.PA": "LVMH",
-        "AI.PA": "Industrie & Matériaux",
-        "TTE.PA": "Industrie & Matériaux",
-    }
-    histories = {
-        "MC.PA": Sourced(
-            pd.DataFrame({"Close": [500.0, 510.0]}, index=dates), "yfinance", stamp
-        ),
-        "AI.PA": Sourced(
-            pd.DataFrame({"Close": [100.0, 101.0]}, index=dates), "yfinance", stamp
-        ),
-        "TTE.PA": Sourced(
-            pd.DataFrame({"Close": [60.0, 58.0]}, index=dates), "yfinance", stamp
-        ),
-    }
-
-    groups, total, excluded = pv.build_evolution_groups(
-        rows, histories, {}, {}, element_of
-    )
-
-    assert excluded == []
-    assert set(groups.columns) == {"LVMH", "Industrie & Matériaux"}
-    assert groups["LVMH"].tolist() == [500.0, 510.0]
-    assert groups["Industrie & Matériaux"].tolist() == [260.0, 260.0]
-    assert total.tolist() == [760.0, 770.0]
-
-
-def test_build_evolution_groups_propagates_excluded_lines():
-    from market_screener.data import Sourced
-
-    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
-    stamp = datetime(2026, 11, 29, tzinfo=timezone.utc)
-    rows = _facet_rows()[:2] + [
-        pf.HoldingValuation(
-            pf.Holding("Mystery", 1, symbol="ZZZ.PA"), value=1.0, weight=0.0
-        )
-    ]
-    histories = {
-        "MC.PA": Sourced(
-            pd.DataFrame({"Close": [500.0, 510.0]}, index=dates), "yfinance", stamp
-        ),
-        "AI.PA": Sourced(
-            pd.DataFrame({"Close": [100.0, 101.0]}, index=dates), "yfinance", stamp
-        ),
-    }
-
-    groups, total, excluded = pv.build_evolution_groups(
-        rows, histories, {}, {}, {"MC.PA": "LVMH", "AI.PA": "Qualité"}
-    )
-
-    assert excluded == ["Mystery"]
-    assert set(groups.columns) == {"LVMH", "Qualité"}
-
-
 def test_base_100_normalises_first_value():
     dates = pd.to_datetime(["2026-11-28", "2026-11-29", "2026-11-30"])
     series = pd.Series([50.0, 100.0, 75.0], index=dates)
@@ -841,15 +765,15 @@ def test_base_100_normalises_first_value():
 
 
 def test_evolution_benchmark_defaults_are_known_labels():
-    labels = [name for name, _ in pv.EVOLUTION_BENCHMARKS]
+    labels = [label for _, label, _ in pv.EVOLUTION_BENCHMARKS]
 
     assert len(labels) == len(set(labels))
-    assert all(symbol for _, symbol in pv.EVOLUTION_BENCHMARKS)
+    assert all(symbol for _, _, symbol in pv.EVOLUTION_BENCHMARKS)
     assert set(pv.EVOLUTION_BENCHMARK_DEFAULTS) <= set(labels)
 
 
 def test_evolution_benchmarks_cover_major_indices():
-    labels = [name for name, _ in pv.EVOLUTION_BENCHMARKS]
+    labels = [label for _, label, _ in pv.EVOLUTION_BENCHMARKS]
 
     assert set(
         [
@@ -857,11 +781,21 @@ def test_evolution_benchmarks_cover_major_indices():
             "S&P 500",
             "Nasdaq Composite",
             "Dow Jones 30",
+            "Nasdaq 100",
+            "Russell 2000",
             "Euro Stoxx 50",
+            "Nikkei 225",
+            "Hang Seng",
+            "FTSE 100",
             "MSCI World (ETF)",
             "FTSE All-World (ETF)",
         ]
     ) <= set(labels)
+    # Quatre champs distincts : indices, ETF, or, cryptos.
+    assert list(pv.BENCHMARK_GROUPS) == ["Indices", "ETF", "Or", "Cryptos"]
+    assert "Or (futures COMEX)" in labels
+    assert "Bitcoin (BTC)" in labels
+    assert set(pv.BENCHMARK_BY_NAME) == set(labels)
 
 
 def test_evolution_periods_include_five_years():
@@ -1099,11 +1033,13 @@ def test_evolution_facets_render_and_filter_by_symbol(demo_portfolio, monkeypatc
     assert "🎯 1 lignes sur 2 retenues — 77 % de la valeur" in captions
     assert "Air Liquide (Industrie & Matériaux · Qualité)" in captions
     assert "hors filtre : Total" in captions
+    # Liste explicite des titres du périmètre filtré.
+    assert "Titres inclus dans le calcul : Air Liquide (AI.PA)." in captions
     assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
     # Un seul fetch : le périmètre + les lignes hors périmètre (la courbe du
-    # portefeuille complet sert de référence bleue).
+    # portefeuille complet reste tracée en référence).
     assert fetched[-1] == ("AI.PA", "TTE.PA")
-    assert "ligne bleue en pointillés = portefeuille complet" in captions
+    assert "Ligne émeraude = périmètre filtré" in captions
 
 
 def test_evolution_facets_union_across_domain_and_symbol(demo_portfolio, monkeypatch):
@@ -1132,7 +1068,7 @@ def test_evolution_facets_union_across_domain_and_symbol(demo_portfolio, monkeyp
 
 
 def test_evolution_facets_keep_full_portfolio_as_reference(demo_portfolio, monkeypatch):
-    """Facettes actives : aires du périmètre + ligne bleue du portefeuille complet."""
+    """Facettes actives : portefeuille complet toujours tracé + ligne émeraude."""
     monkeypatch.setattr(
         pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
     )
@@ -1153,23 +1089,48 @@ def test_evolution_facets_keep_full_portfolio_as_reference(demo_portfolio, monke
     assert "Valeur des titres · 1 an" in labels
     assert "Valeur de la sélection · 1 an" in labels
     captions = " ".join(caption.value for caption in at.caption)
-    assert "Aires empilées = périmètre sélectionné" in captions
+    assert "Ligne émeraude = périmètre filtré" in captions
+    assert "portefeuille complet (même période)" in captions
     assert "Sans historique" not in captions
 
 
-def test_evolution_stacked_chart_adds_reference_line():
-    dates = pd.to_datetime(["2026-11-28", "2026-11-29"])
-    groups = pd.DataFrame({"Air Liquide (100 %)": [200.0, 204.0]}, index=dates)
-    total = pd.Series([200.0, 204.0], index=dates)
-    reference = pd.Series([260.0, 262.0], index=dates)
+def test_evolution_selection_missing_history_keeps_chart(demo_portfolio, monkeypatch):
+    """Régression : un titre sélectionné sans historique ne fait pas
+    disparaître le graphique."""
+    from market_screener.data import Sourced
 
-    spec = pv._evolution_stacked_chart(groups, total, reference=reference).to_dict()
+    dates = pd.to_datetime(["2026-11-28", "2026-11-29", "2026-11-30"])
+    stamp = datetime(2026, 11, 30, tzinfo=timezone.utc)
+    histories = {
+        "AI.PA": Sourced(
+            pd.DataFrame({"Close": [100.0, 101.0, 102.0]}, index=dates),
+            "yfinance",
+            stamp,
+        )
+    }
 
-    marks = [layer["mark"] for layer in spec["layer"]]
-    assert [mark["type"] for mark in marks] == ["area", "line", "line"]
-    assert marks[1]["color"] == "#34D399"
-    assert marks[2]["color"] == "#1e88e5"
-    assert marks[2]["strokeDash"] == [6, 3]
+    monkeypatch.setattr(
+        pv, "compute", lambda holdings, cash=0.0: (_EVOLUTION_ROWS, None)
+    )
+    monkeypatch.setattr(pv, "load_history", lambda symbols, period: histories)
+
+    at = AppTest.from_string(
+        _EVOLUTION_SCRIPT.replace("PORTFOLIO_ID", demo_portfolio.id)
+    ).run()
+    _assert_no_error(at)
+
+    # Sélection des deux titres ; Total n'a pas d'historique.
+    at.multiselect[2].set_value(["Air Liquide (AI.PA)", "Total (TTE.PA)"]).run()
+    _assert_no_error(at)
+
+    assert not [info.value for info in at.info if "N/A" in info.value]
+    captions = " ".join(caption.value for caption in at.caption)
+    # Le graphique reste affiché (portefeuille complet sur le titre disponible).
+    assert "Titres inclus dans le calcul : Air Liquide (AI.PA) · Total (TTE.PA)." in (
+        captions
+    )
+    assert "Lignes sans historique exclues : Total." in captions
+    assert "Valeur de la sélection · 1 an" in [metric.label for metric in at.metric]
 
 
 # --- Achat suggéré avec les espèces ------------------------------------------

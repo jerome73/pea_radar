@@ -5,7 +5,13 @@ from __future__ import annotations
 import streamlit as st
 
 from market_screener.branding import APP_TAGLINE, APP_TITLE, LOGO_PATH
-from market_screener.navigation import VIEW_ALERTS, VIEW_IDEAS, VIEW_PORTFOLIO, go_to
+from market_screener.navigation import (
+    VIEW_ALERTS,
+    VIEW_IDEAS,
+    VIEW_PERFORMANCE,
+    VIEW_PORTFOLIO,
+    go_to,
+)
 from market_screener.section_bg import section_background_css
 
 # L'art (cristaux + parapente) est en bas à droite de l'image : le contenu est
@@ -34,6 +40,9 @@ def render_home_page() -> None:
                     "(08:00, 12:00, 16:00) sur les titres que vous suivez.",
                     "- **Portefeuille** — positions réelles ou virtuelles, PRU, "
                     "répartition par domaine, thèmes et allocation suggérée.",
+                    "- **Performance** — compare vos portefeuilles aux indices, "
+                    "aux ETF, à l'or et aux cryptos, avec une note sur 20 "
+                    "calculée sur la période choisie.",
                     "- **Screener** — recherche, cours, historique, analyse et "
                     "actualités de toute valeur admissible au PEA.",
                     "- **Univers PEA** — la liste des valeurs éligibles, "
@@ -49,7 +58,9 @@ def render_home_page() -> None:
             "voir les valeurs les plus prometteuses.\n"
             "2. **Portefeuille** : saisissez vos positions (réelles ou "
             "virtuelles) pour suivre votre répartition.\n"
-            "3. **Alertes** : ajoutez des titres à suivre (⭐) et laissez le "
+            "3. **Performance** : relisez la note /20 de votre portefeuille et "
+            "sa comparaison aux marchés (indices, ETF PEA, or, cryptos).\n"
+            "4. **Alertes** : ajoutez des titres à suivre (⭐) et laissez le "
             "radar sonner."
         )
 
@@ -63,7 +74,7 @@ def render_home_page() -> None:
             "lui qui déclenche les alertes."
         )
 
-    ideas_col, portfolio_col, alerts_col = st.columns(3)
+    ideas_col, portfolio_col, performance_col, alerts_col = st.columns(4)
     with ideas_col:
         if st.button("📊 Idées", type="primary", key="home-go-ideas", width="stretch"):
             go_to(VIEW_IDEAS)
@@ -71,6 +82,10 @@ def render_home_page() -> None:
     with portfolio_col:
         if st.button("💼 Portefeuille", key="home-go-portfolio", width="stretch"):
             go_to(VIEW_PORTFOLIO)
+            st.rerun()
+    with performance_col:
+        if st.button("📈 Performance", key="home-go-performance", width="stretch"):
+            go_to(VIEW_PERFORMANCE)
             st.rerun()
     with alerts_col:
         if st.button("🔔 Alertes", key="home-go-alerts", width="stretch"):
