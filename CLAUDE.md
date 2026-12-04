@@ -123,6 +123,10 @@ src/market_screener/
 ├── portfolio_view.py # Vues Streamlit : sélecteur, détail, évolution, achat espèces, édition lignes/espèces, import
 ├── performance.py    # Logique pure de performance : périodes, benchmarks groupés, courbes, table, note /20 (sans Streamlit)
 ├── performance_view.py # Page « 📊 Performance » : comparaison multi-portefeuilles, indices/ETFs/or/cryptos, note /20
+├── llm.py            # Couche LLM générique : clé/modèle, LLMEvent, boucle run_agent (fournisseur agnostique)
+├── llm_gemini.py     # Client Gemini (REST/SSE, free tier) sans SDK : stream, ping, erreurs FR
+├── ai_tools.py       # Outils du LLM : portefeuille, note /20, références, fondamentaux, news, univers, simulation
+├── advanced_view.py  # Page « 🧠 Advanced » : chat, starters, section réglages « Analyse IA »
 ├── navigation.py     # Navigation (segmented control), vue courante et ouverture d'un ticker
 ├── refresh.py        # Rafraîchissement et horodatage (data_stamp) des panels
 ├── sources_view.py   # Panneau « Sources & quotas »
@@ -153,6 +157,53 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   initiale, puis est copié en `.json.backup`.
 - L'éligibilité PEA dépend du siège statutaire, pas de la place de cotation ; les
   ETF passent par une liste blanche manuelle (`pea.ETF_ALLOWLIST`).
+
+## Advanced (analyse du portefeuille par LLM)
+
+- `llm.py` est le contrat fournisseur-agnostique : `run_agent(system, history,
+  tools, executor, client, max_rounds)` émet des `LLMEvent`
+  (`text` / `tool_call` / `tool_result` / `done`) ; le client implémente
+  `stream(system, contents, tools)` et rend des chunks au format Gemini
+  (`candidates[0].content.parts` = `text` / `functionCall`). Ajouter un
+  fournisseur (Ollama, Groq…) = un module client qui produit la même forme de
+  chunks : la boucle, les outils et la vue ne changent pas.
+- `llm_gemini.py` : `POST {model}:streamGenerateContent?alt=sse`, header
+  `x-goog-api-key`, chunks SSE `data: {json}`, `data: [DONE]` en fin de flux,
+  timeout 90 s. Erreurs traduites en `LLMError` (message FR prêt à afficher) :
+  429 → quota (« patientez une minute »), 400/401/403 → « clé ou modèle
+  refusés », 404 → modèle introuvable, 5xx → indisponible. Piège : Gemini
+  renvoie parfois l'erreur (quota/sécurité) avec HTTP 200 dans la charge
+  (`_check_payload_error`). `ping()` teste clé + modèle pour le bouton 🧪.
+- Configuration : clé et modèle dans `db.app_state` (`llm.gemini.api_key`,
+  `llm.model`), repli env `GEMINI_API_KEY` ; `set_api_key("")` retire la clé.
+  Modèle par défaut `gemini-3.8-flash` (free tier, stable) ; le sélecteur est
+  `llm.MODELS`. La clé n'est jamais affichée (règle « sources ») : champ
+  `password`, placeholder, jamais pré-rempli.
+- `ai_tools.py` : 7 outils enregistrés dans `TOOLS` (fonction + description +
+  schéma JSON) — `get_portfolio`, `get_score(period)`, `get_benchmarks(period)`
+  (CAC 40, S&P 500 PEA, MSCI World, or GLD, Bitcoin), `get_fundamentals`,
+  `get_news` (≤ 10), `get_universe_rank` (l'univers n'a **aucune** donnée
+  fondamentale : appartenance, pays/bourse/secteur/thème, nb même secteur),
+  `simulate_trade` (ventes = réduction de quantité, achats au cours actuel
+  converti + PRU pondéré via `merge_holding`, valeur et note /20 avant/après,
+  jamais exécuté). Tous les résultats passent par `_jsonable` (numpy →
+  Python, NaN → None) ; `run_tool` ne lève jamais : erreur →
+  `{"erreur": …}` renvoyée au modèle. Périodes = codes `EVOLUTION_PERIODS`
+  (`1d,5d,1mo,6mo,1y,5y`), défaut `1y`.
+- Règle d'or : **le LLM n'interprète que** — il ne connaît aucun chiffre par
+  lui-même ; tous les nombres proviennent des outils (logique pure de
+  l'application). Les tours d'outils restent internes à `run_agent` : la
+  conversation de session ne reçoit que le message utilisateur et la réponse
+  finale ; la vue affiche les marqueurs `> 🔧 {label}` pendant la génération
+  (`st.empty()` progressif) et append le disclaimer
+  « Indication, pas un conseil en investissement. »
+- `advanced_view.py` : la section n'est visible dans la navigation que si
+  `llm.is_configured()` (`navigation.nav_views()` dynamique, repli Screener) ;
+  sinon écran d'accueil pointant vers ⚙️ Réglages → « 🧠 Analyse IA »
+  (`render_llm_settings()` dans le popover des réglages, après « Sources &
+  quotas »). Starters en `st.button` en colonnes (`st.pills` crash AppTest) ;
+  la conversation est en `st.session_state` (clé `advanced::conversation`),
+  `st.chat_input` pour la saisie libre, « 🧹 Nouveau chat » pour repartir.
 
 ## Alertes PEA et documentation
 

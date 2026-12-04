@@ -10,6 +10,7 @@ VIEW_HOME = "home"
 VIEW_SCREENER = "screener"
 VIEW_PORTFOLIO = "portfolio"
 VIEW_PERFORMANCE = "performance"
+VIEW_ADVANCED = "advanced"
 VIEW_IDEAS = "ideas"
 VIEW_IMPORT = "import"
 VIEW_ALERTS = "alerts"
@@ -22,6 +23,7 @@ VIEW_LABELS = {
     VIEW_SCREENER: "🔎 Screener",
     VIEW_PORTFOLIO: "💼 Portefeuille",
     VIEW_PERFORMANCE: "📊 Performance",
+    VIEW_ADVANCED: "🧠 Advanced",
     VIEW_IDEAS: "💡 Idées",
     VIEW_IMPORT: "📥 Importer",
     VIEW_ALERTS: "🔔 Alertes",
@@ -33,8 +35,24 @@ VIEW_LABELS = {
 # Documentation et biographie s'ouvrent depuis la sidebar : elles n'encombrent
 # pas la navigation de travail.
 _HIDDEN_VIEWS = (VIEW_DOCS, VIEW_ABOUT)
-NAV_VIEWS = tuple(view for view in VIEW_LABELS if view not in _HIDDEN_VIEWS)
 VIEW_FROM_LABEL = {label: view for view, label in VIEW_LABELS.items()}
+
+
+def nav_views() -> tuple[str, ...]:
+    """Vues de la navigation de travail.
+
+    « Advanced » n'apparaît que si l'analyse IA est configurée (une clé est
+    enregistrée) ; sinon la navigation retombe sur ses vues par défaut.
+    """
+    views = [view for view in VIEW_LABELS if view not in _HIDDEN_VIEWS]
+    if VIEW_ADVANCED in views:
+        # Import local : éviter un cycle (ai_tools → portfolio_view → navigation).
+        from market_screener import llm
+
+        if not llm.is_configured():
+            views.remove(VIEW_ADVANCED)
+    return tuple(views)
+
 
 SEARCH_KEY = "search_query"
 FOCUS_KEY = "watchlist_focus"

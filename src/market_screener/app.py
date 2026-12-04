@@ -11,6 +11,7 @@ import streamlit as st
 from market_screener import alerts as alerts_logic
 from market_screener import db, portfolio_store, universe_build
 from market_screener.about_view import render_about_page
+from market_screener.advanced_view import render_advanced_page, render_llm_settings
 from market_screener.alerts_view import render_alerts_page
 from market_screener.analysis import (
     FAVORABLE,
@@ -61,9 +62,9 @@ from market_screener.ideas_view import render_ideas_page
 from market_screener.navigation import (
     FOCUS_KEY,
     NAV_KEY,
-    NAV_VIEWS,
     SEARCH_KEY,
     VIEW_ABOUT,
+    VIEW_ADVANCED,
     VIEW_ALERTS,
     VIEW_DOCS,
     VIEW_FROM_LABEL,
@@ -78,6 +79,7 @@ from market_screener.navigation import (
     VIEW_UNIVERSE,
     current_view,
     go_to,
+    nav_views,
     open_in_screener,
 )
 from market_screener.performance_view import render_performance_page
@@ -287,14 +289,15 @@ def _on_navigate() -> None:
 def render_navigation() -> None:
     """Navigation principale, toujours visible en haut de la barre latérale."""
     view = current_view()
+    views = nav_views()
     # La documentation s'ouvre depuis les réglages : garder une valeur valide.
-    label = VIEW_LABELS[view if view in NAV_VIEWS else VIEW_SCREENER]
+    label = VIEW_LABELS[view if view in views else VIEW_SCREENER]
     # Synchronise avant l'instanciation du widget (jamais après).
     if st.session_state.get(NAV_KEY) != label:
         st.session_state[NAV_KEY] = label
     st.segmented_control(
         "Navigation",
-        [VIEW_LABELS[item] for item in NAV_VIEWS],
+        [VIEW_LABELS[item] for item in views],
         key=NAV_KEY,
         on_change=_on_navigate,
         label_visibility="collapsed",
@@ -722,6 +725,7 @@ def main() -> None:
                 width="stretch",
             )
             render_sources_settings()
+            render_llm_settings()
 
     view = current_view()
     if view == VIEW_HOME:
@@ -744,6 +748,9 @@ def main() -> None:
         return
     if view == VIEW_UNIVERSE:
         render_universe_page()
+        return
+    if view == VIEW_ADVANCED:
+        render_advanced_page()
         return
     if view == VIEW_DOCS:
         render_docs_page()

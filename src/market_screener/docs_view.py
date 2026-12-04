@@ -198,6 +198,23 @@ def _render_features() -> None:
             "investissement.",
         ),
         (
+            "🧠 Advanced — analyse du portefeuille par IA",
+            "Assistant conversationnel qui analyse le portefeuille actif avec "
+            "un modèle Gemini (free tier gratuit : clé d'API locale, jamais "
+            "affichée). Boutons de départ (état de santé, comparaison aux "
+            "références, concentrations, arbitrages, actualités) puis questions "
+            "libres ; la conversation est conservée pendant la session et « 🧹 "
+            "Nouveau chat » l'efface. Le modèle ne connaît aucun chiffre par "
+            "lui-même : tous les nombres proviennent des outils de "
+            "l'application — portefeuille, note /20, références de marché, "
+            "fondamentaux, actualités, univers PEA et simulation d'arbitrage "
+            "avant/après — signalés par des marqueurs 🔧 dans la réponse. Le "
+            "modèle et la clé se choisissent dans ⚙️ Réglages → « 🧠 Analyse "
+            "IA » (avec test de connexion) ; la section n'apparaît dans la "
+            "navigation que si une clé est enregistrée. Indication, pas un "
+            "conseil en investissement.",
+        ),
+        (
             "🛒 Achat suggéré avec les espèces",
             "Dans le détail, après « 💶 Espèces disponibles » : si la "
             "trésorerie est positive, une proposition d'achat utilise les titres "
@@ -284,10 +301,12 @@ def _render_features() -> None:
             "plus large que le Core.",
         ),
         (
-            "⚙️ Réglages — sources, quotas et documentation",
+            "⚙️ Réglages — sources, quotas, analyse IA et documentation",
             "Nombre d'actualités affichées sur une fiche, état des fournisseurs "
             "et consommation journalière (sans jamais afficher les clés), test "
-            "manuel des sources, vidage du cache et accès à cette documentation.",
+            "manuel des sources, vidage du cache, configuration de l'analyse IA "
+            "(modèle Gemini, clé d'API, test de connexion) et accès à cette "
+            "documentation.",
         ),
         (
             "⭐ Suivis — liste de suivi locale",

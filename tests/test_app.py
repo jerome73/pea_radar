@@ -15,7 +15,7 @@ from market_screener.refresh import data_stamp
 
 
 def test_view_labels_are_unique_and_reversible():
-    from market_screener.navigation import NAV_VIEWS, VIEW_FROM_LABEL, VIEW_LABELS
+    from market_screener.navigation import VIEW_FROM_LABEL, VIEW_LABELS, nav_views
 
     assert len(set(VIEW_LABELS.values())) == len(VIEW_LABELS)
     assert all(VIEW_FROM_LABEL[label] == view for view, label in VIEW_LABELS.items())
@@ -26,13 +26,14 @@ def test_view_labels_are_unique_and_reversible():
         "🔎 Screener",
         "💼 Portefeuille",
         "📊 Performance",
+        "🧠 Advanced",
         "💡 Idées",
         "📥 Importer",
         "🔔 Alertes",
         "📡 Univers PEA",
     ):
         assert label in VIEW_LABELS.values(), label
-    nav_labels = [VIEW_LABELS[view] for view in NAV_VIEWS]
+    nav_labels = [VIEW_LABELS[view] for view in nav_views()]
     assert "Documentation" not in nav_labels
     assert "Mode d'emploi" not in nav_labels
     assert "À propos de l'auteur" not in nav_labels

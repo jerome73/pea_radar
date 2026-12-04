@@ -34,14 +34,15 @@ def test_author_biography_keeps_the_author_voiced_text():
 
 def test_hidden_views_stay_out_of_main_navigation():
     from market_screener.navigation import (
-        NAV_VIEWS,
         VIEW_ABOUT,
         VIEW_DOCS,
         VIEW_LABELS,
+        nav_views,
     )
 
-    assert VIEW_DOCS not in NAV_VIEWS
-    assert VIEW_ABOUT not in NAV_VIEWS
+    views = nav_views()
+    assert VIEW_DOCS not in views
+    assert VIEW_ABOUT not in views
     assert VIEW_LABELS[VIEW_DOCS] in branding.DOCS_LABEL
     assert VIEW_LABELS[VIEW_ABOUT] in branding.ABOUT_LABEL
 
