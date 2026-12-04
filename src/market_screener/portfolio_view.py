@@ -1987,6 +1987,29 @@ def _render_allocation(
         )
 
 
+def _market_state_caption(holdings: list[pf.Holding]) -> str | None:
+    """Rappel « marché fermé » : la valorisation s'appuie sur la clôture officielle."""
+    symbols = tuple(sorted({h.symbol for h in holdings if h.symbol}))
+    if not symbols:
+        return None
+    quotes = load_quotes(symbols).value
+    states = {
+        quote.market_state
+        for quote in quotes.values()
+        if quote is not None and quote.market_state
+    }
+    if not states:
+        return None
+    if states <= {"CLOSED", "POSTPOST"}:
+        return "🔒 Marché fermé — valorisation au cours de clôture officielle."
+    if states & {"CLOSED", "POSTPOST"}:
+        return (
+            "🔒 Certains marchés fermés — ces titres sont valorisés au cours "
+            "de clôture officielle."
+        )
+    return None
+
+
 @st.fragment(run_every=REFRESH_SECONDS)
 def _render_valuation(portfolio_id: str, generation: int = 0) -> None:
     """Évaluation des titres et valeur globale, rafraîchies automatiquement."""
@@ -2000,6 +2023,9 @@ def _render_valuation(portfolio_id: str, generation: int = 0) -> None:
         border=True,
     )
     st.caption("Titres + espèces disponibles.")
+    market_note = _market_state_caption(holdings)
+    if market_note is not None:
+        st.caption(market_note)
     st.subheader("📊 Évaluation des titres")
 
     columns = st.columns(4)

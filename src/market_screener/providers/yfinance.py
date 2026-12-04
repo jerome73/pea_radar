@@ -64,6 +64,26 @@ def parse(
 # --- Cours --------------------------------------------------------------------
 
 
+def _official_close(symbol: str) -> float | None:
+    """Cours de clôture officielle : dernier ``Close`` quotidien non vide.
+
+    Le dernier trade Yahoo (``regularMarketPrice``) peut différer de la
+    clôture officielle fixée par les appels d'offres de clôture ; le broker
+    valorise au cours officiel. ``None`` si l'historique est indisponible.
+    """
+    try:
+        frame = yf.Ticker(symbol).history(period="1mo")
+    except Exception:
+        return None
+    if frame is None or frame.empty or "Close" not in frame:
+        return None
+    closes = pd.to_numeric(frame["Close"], errors="coerce").dropna()
+    if closes.empty:
+        return None
+    close = float(closes.iloc[-1])
+    return close if close > 0 else None
+
+
 def quote(symbol: str) -> Quote | None:
     """Cours actuel et variation du jour, ``None`` si aucun prix n'est fourni."""
     symbol = normalise_symbol(symbol)
@@ -84,6 +104,11 @@ def quote(symbol: str) -> Quote | None:
     if extended_price is None:
         extended_label = None
 
+    official_close = None
+    if state in ("CLOSED", "POSTPOST"):
+        # Marché fermé : la valorisation doit reposer sur la clôture officielle.
+        official_close = _official_close(symbol)
+
     delay = info.get("exchangeDataDelayedBy")
     return Quote(
         symbol=symbol,
@@ -98,6 +123,7 @@ def quote(symbol: str) -> Quote | None:
         delay_minutes=delay if isinstance(delay, int) and delay >= 0 else None,
         extended_label=extended_label,
         extended_price=extended_price,
+        official_close=official_close,
     )
 
 

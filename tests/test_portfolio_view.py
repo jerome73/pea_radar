@@ -14,7 +14,13 @@ from market_screener import pea
 from market_screener import portfolio as pf
 from market_screener import portfolio_store as store
 from market_screener import portfolio_view as pv
+from market_screener.data import Sourced
 from market_screener.formatting import format_euros
+from market_screener.providers.types import Quote
+
+# Les scripts AppTest (ex. sidebar) remplacent pv.compute dans le processus :
+# on garde la référence originale pour les tests qui valorisent réellement.
+_REAL_COMPUTE = pv.compute
 
 _PICKER_SCRIPT = """
 import streamlit as st
@@ -137,6 +143,13 @@ rows = [
 pv._render_allocation(rows)
 """
 
+_VALUATION_LIVE_SCRIPT = """
+import streamlit as st
+from market_screener import portfolio_view as pv
+from market_screener import portfolio_store as store
+pv._render_valuation(store.DEFAULT_ID, 0)
+"""
+
 
 @pytest.fixture
 def demo_portfolio(tmp_path, monkeypatch):
@@ -153,6 +166,13 @@ def demo_portfolio(tmp_path, monkeypatch):
     )
     store.add_holding(demo.id, pf.Holding("Total", 1, symbol="TTE.PA", unit_cost=60))
     return demo
+
+
+@pytest.fixture
+def real_compute(monkeypatch):
+    """Rétablit la valorisation réelle (un script AppTest précédent peut l'avoir
+    remplacée par un faux, et ce remplacement persiste dans le processus)."""
+    monkeypatch.setattr(pv, "compute", _REAL_COMPUTE)
 
 
 def _assert_no_error(at: AppTest) -> None:
@@ -224,6 +244,86 @@ def test_sidebar_value_includes_available_cash(demo_portfolio):
 
     assert at.sidebar.metric[0].value == format_euros(1284.5)
     assert "espèces : 50,00 €" in "\n".join(c.value for c in at.sidebar.caption)
+
+
+def test_valuation_shows_official_close_when_market_closed(
+    demo_portfolio, real_compute, monkeypatch
+):
+    """Marché fermé : caption 🔒 et valorisation à la clôture officielle."""
+    quotes = {
+        "MC.PA": Quote(
+            symbol="MC.PA",
+            price=400.0,
+            previous_close=410.0,
+            market_state="CLOSED",
+            official_close=399.5,
+        )
+    }
+    monkeypatch.setattr(
+        pv,
+        "load_quotes",
+        lambda symbols: Sourced(quotes, "test", datetime.now(timezone.utc)),
+    )
+
+    at = AppTest.from_string(_VALUATION_LIVE_SCRIPT).run()
+    _assert_no_error(at)
+
+    assert at.metric[0].label == "Valeur du portefeuille"
+    assert at.metric[0].value == format_euros(399.5)  # clôture, pas 400,00 €
+    captions = [caption.value for caption in at.caption]
+    assert "🔒 Marché fermé — valorisation au cours de clôture officielle." in captions
+
+
+def test_valuation_shows_partial_close_caption(
+    demo_portfolio, real_compute, monkeypatch
+):
+    """Certains marchés encore ouverts : caption réservée aux titres fermés."""
+    store.add_holding(
+        store.DEFAULT_ID, pf.Holding("Air Liquide", 1, symbol="AI.PA", unit_cost=100)
+    )
+    quotes = {
+        "MC.PA": Quote(
+            symbol="MC.PA",
+            price=400.0,
+            market_state="CLOSED",
+            official_close=399.5,
+        ),
+        "AI.PA": Quote(symbol="AI.PA", price=100.0, market_state="REGULAR"),
+    }
+    monkeypatch.setattr(
+        pv,
+        "load_quotes",
+        lambda symbols: Sourced(quotes, "test", datetime.now(timezone.utc)),
+    )
+
+    at = AppTest.from_string(_VALUATION_LIVE_SCRIPT).run()
+    _assert_no_error(at)
+
+    captions = [caption.value for caption in at.caption]
+    assert (
+        "🔒 Certains marchés fermés — ces titres sont valorisés au cours "
+        "de clôture officielle." in captions
+    )
+    assert (
+        "🔒 Marché fermé — valorisation au cours de clôture officielle." not in captions
+    )
+
+
+def test_valuation_no_market_caption_during_session(
+    demo_portfolio, real_compute, monkeypatch
+):
+    quotes = {"MC.PA": Quote(symbol="MC.PA", price=400.0, market_state="REGULAR")}
+    monkeypatch.setattr(
+        pv,
+        "load_quotes",
+        lambda symbols: Sourced(quotes, "test", datetime.now(timezone.utc)),
+    )
+
+    at = AppTest.from_string(_VALUATION_LIVE_SCRIPT).run()
+    _assert_no_error(at)
+
+    captions = [caption.value for caption in at.caption]
+    assert not [caption for caption in captions if caption.startswith("🔒")]
 
 
 def test_default_change_requires_confirmation_and_allows_demo(demo_portfolio):

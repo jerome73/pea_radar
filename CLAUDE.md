@@ -280,6 +280,16 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   sont hors fragment dans `_render_portfolio_detail()`. Le panier lignes vit dans
   `DRAFT_KEY` / `DRAFT_SOURCE_KEY` / `DRAFT_VERSION_KEY` ; `_rows_from_editor()`
   compare le PRU édité au PRU d'origine et efface `cost_at` s'il diffère.
+- **Clôture officielle après bourse** : `Quote.official_close` est rempli par
+  le provider yfinance uniquement si `marketState` est `CLOSED`/`POSTPOST`
+  (dernier `Close` quotidien non vide de `history(period="1mo")` — garde-fou :
+  Yahoo renvoie parfois une journée entière de `Close = NaN`) ;
+  `Quote.valuation_price` renvoie cette clôture en marché fermé, sinon le prix
+  live. `value_portfolio()` valorise sur `valuation_price` (cours affiché,
+  poids, total) ; la variation du jour reste `price` − `previous_close`.
+  `_render_valuation()` affiche une caption « 🔒 Marché fermé — … » quand au
+  moins un cours disponible est fermé (variante « Certains marchés fermés »
+  pour un portefeuille mixte FR/US le soir).
 - Les espèces sont une colonne `cash` de `portfolios`, migrée dans `db.connect()`.
   `PortfolioSummary.holdings_value` + `cash` donnent `total_value` affiché (sidebar,
   détail, journal) ; poids et variation du jour restent sur les titres seuls.

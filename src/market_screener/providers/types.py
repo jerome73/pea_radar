@@ -88,6 +88,20 @@ class Quote:
     delay_minutes: int | None = None
     extended_label: str | None = None
     extended_price: float | None = None
+    official_close: float | None = None
+
+    @property
+    def valuation_price(self) -> float:
+        """Prix de valorisation : clôture officielle si marché fermé, sinon
+        le prix live.
+
+        Après la séance, le broker valorise au cours de clôture officiel ;
+        le dernier trade Yahoo peut en différer légèrement. En séance, en
+        pré-marché ou sans clôture disponible, le prix live est conservé.
+        """
+        if self.market_state in ("CLOSED", "POSTPOST") and self.official_close:
+            return self.official_close
+        return self.price
 
     @property
     def change(self) -> float | None:

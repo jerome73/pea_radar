@@ -11,6 +11,7 @@ from market_screener.data import (
     FundamentalsUnavailableError,
     NewsArticle,
     NewsUnavailableError,
+    Quote,
     QuoteUnavailableError,
     SearchResult,
     SearchUnavailableError,
@@ -444,6 +445,91 @@ def test_fetch_quote_extended_hours_depend_on_market_state(
     quote = fetch_quote("AAPL")
 
     assert (quote.extended_label, quote.extended_price) == expected
+
+
+# --- Clôture officielle --------------------------------------------------------
+
+CLOSED_INFO = {
+    "regularMarketPrice": 398.8,
+    "regularMarketPreviousClose": 397.1,
+    "currency": "EUR",
+    "longName": "Vinci",
+    "marketState": "CLOSED",
+    "exchangeTimezoneName": "Europe/Paris",
+}
+
+
+@pytest.mark.parametrize(
+    ("state", "close", "expected"),
+    [
+        ("CLOSED", 398.5, 398.5),
+        ("POSTPOST", 398.5, 398.5),
+        ("REGULAR", 398.5, 344.17),
+        ("POST", 398.5, 344.17),
+        ("CLOSED", None, 344.17),
+    ],
+)
+def test_valuation_price_prefers_official_close_when_closed(state, close, expected):
+    quote = Quote(symbol="X", price=344.17, market_state=state, official_close=close)
+
+    assert quote.valuation_price == expected
+
+
+@patch("market_screener.providers.yfinance.yf.Ticker")
+def test_fetch_quote_uses_official_close_when_market_closed(mock_ticker):
+    mock_ticker.return_value.info = CLOSED_INFO
+    # Le 3ᵉ jour est la clôture officielle ; le premier est vide (anomalie Yahoo).
+    mock_ticker.return_value.history.return_value = pd.DataFrame(
+        {"Close": [float("nan"), 397.9, 398.5]}
+    )
+
+    quote = fetch_quote("DG.PA")
+
+    assert quote.official_close == 398.5
+    assert quote.valuation_price == 398.5
+    # La variation du jour reste calculée sur le dernier trade Yahoo.
+    assert quote.change == pytest.approx(398.8 - 397.1)
+
+
+@patch("market_screener.providers.yfinance.yf.Ticker")
+def test_fetch_quote_keeps_live_price_during_session(mock_ticker):
+    mock_ticker.return_value.info = {**CLOSED_INFO, "marketState": "REGULAR"}
+
+    quote = fetch_quote("DG.PA")
+
+    assert quote.official_close is None
+    assert quote.valuation_price == quote.price
+    mock_ticker.return_value.history.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        pd.DataFrame(),
+        pd.DataFrame({"Close": [float("nan")]}),
+        pd.DataFrame({"Close": [-3.0]}),
+    ],
+)
+@patch("market_screener.providers.yfinance.yf.Ticker")
+def test_fetch_quote_falls_back_to_live_price_without_close(mock_ticker, frame):
+    mock_ticker.return_value.info = CLOSED_INFO
+    mock_ticker.return_value.history.return_value = frame
+
+    quote = fetch_quote("DG.PA")
+
+    assert quote.official_close is None
+    assert quote.valuation_price == quote.price
+
+
+@patch("market_screener.providers.yfinance.yf.Ticker")
+def test_fetch_quote_tolerates_history_failure(mock_ticker):
+    mock_ticker.return_value.info = CLOSED_INFO
+    mock_ticker.return_value.history.side_effect = RuntimeError("hors-ligne")
+
+    quote = fetch_quote("DG.PA")
+
+    assert quote.official_close is None
+    assert quote.valuation_price == quote.price
 
 
 @patch("market_screener.providers.yfinance.yf.Ticker")

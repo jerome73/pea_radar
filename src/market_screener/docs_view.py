@@ -127,7 +127,10 @@ def _render_features() -> None:
             "bouton 👁️ choisissent le portefeuille à afficher ; la valeur dans la "
             "barre latérale et la synthèse de droite suivent ce même portefeuille. "
             "Le portefeuille ⭐ par défaut reste celui que suivent les alertes, "
-            "les Idées PEA et les avis « détenu ».",
+            "les Idées PEA et les avis « détenu ». Une fois le marché fermé, la "
+            "valorisation s'appuie sur le cours de clôture officiel de chaque "
+            "titre (comme votre courtier), signalé par un rappel 🔒 sous la "
+            "valeur ; la variation du jour reste mesurée depuis la veille.",
         ),
         (
             "🧭 Répartition — domaines, thèmes et profil",

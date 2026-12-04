@@ -864,7 +864,7 @@ def value_portfolio(
     for holding in holdings:
         quote = quotes.get(holding.symbol) if holding.symbol else None
         value = (
-            _to_eur(quote.price * holding.quantity, quote.currency, fx)
+            _to_eur(quote.valuation_price * holding.quantity, quote.currency, fx)
             if quote
             else None
         )
@@ -878,7 +878,7 @@ def value_portfolio(
         rows.append(
             HoldingValuation(
                 holding=holding,
-                price=quote.price,
+                price=quote.valuation_price,
                 currency=quote.currency,
                 value=value,
                 day_change=day_change,

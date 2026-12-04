@@ -207,6 +207,48 @@ def test_value_portfolio_keeps_three_decimal_prices():
     assert summary.total_value == 1237.0
 
 
+def test_value_portfolio_uses_official_close_after_market_close():
+    """Marché fermé : la valorisation repose sur la clôture officielle."""
+    holdings = [Holding("Vinci", 10, symbol="DG.PA", unit_cost=100.0)]
+    closed = Quote(
+        symbol="DG.PA",
+        price=101.2,
+        previous_close=100.0,
+        currency="EUR",
+        market_state="CLOSED",
+        official_close=100.5,
+    )
+
+    rows, summary = pf.value_portfolio(holdings, {"DG.PA": closed})
+
+    row = rows[0]
+    assert row.price == 100.5
+    assert row.value == pytest.approx(1005.0)
+    assert summary.total_value == 1005.0
+    # La variation du jour reste calculée sur le dernier trade Yahoo
+    # (1,2 € par titre × 10 titres).
+    assert row.day_change == pytest.approx(12.0)
+
+
+def test_value_portfolio_keeps_live_price_during_session():
+    """En séance : la clôture officielle éventuelle est ignorée."""
+    holdings = [Holding("Vinci", 10, symbol="DG.PA", unit_cost=100.0)]
+    live = Quote(
+        symbol="DG.PA",
+        price=101.2,
+        previous_close=100.0,
+        currency="EUR",
+        market_state="REGULAR",
+        official_close=100.5,
+    )
+
+    rows, summary = pf.value_portfolio(holdings, {"DG.PA": live})
+
+    assert rows[0].price == 101.2
+    assert rows[0].value == pytest.approx(1012.0)
+    assert summary.total_value == 1012.0
+
+
 def test_round_price_keeps_three_decimals():
     assert pf.round_price(1.234) == 1.234
     assert pf.round_price(2.3456) == 2.3456
