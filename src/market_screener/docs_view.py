@@ -208,11 +208,15 @@ def _render_features() -> None:
             "lui-même : tous les nombres proviennent des outils de "
             "l'application — portefeuille, note /20, références de marché, "
             "fondamentaux, actualités, univers PEA et simulation d'arbitrage "
-            "avant/après — signalés par des marqueurs 🔧 dans la réponse. Le "
-            "modèle et la clé se choisissent dans ⚙️ Réglages → « 🧠 Analyse "
-            "IA » (avec test de connexion) ; la section n'apparaît dans la "
-            "navigation que si une clé est enregistrée. Indication, pas un "
-            "conseil en investissement.",
+            "avant/après — signalés par des marqueurs 🔧 dans la réponse. Une "
+            "recherche web en direct (Google) complète le contexte macro et "
+            "l'actualité : les sources consultées sont listées sous la réponse "
+            "(🌐) ; elle se désactive dans les réglages et le modèle continue "
+            "sans elle s'il ne la supporte pas. Le modèle et la clé se "
+            "choisissent dans ⚙️ Réglages → « 🧠 Analyse IA » (avec test de "
+            "connexion) ; la section n'apparaît dans la navigation que si une "
+            "clé est enregistrée. Indication, pas un conseil en "
+            "investissement.",
         ),
         (
             "🛒 Achat suggéré avec les espèces",

@@ -163,6 +163,34 @@ def test_chat_agent_error_is_displayed(monkeypatch):
     assert [item["role"] for item in conversation] == ["user"]
 
 
+def test_chat_renders_web_sources(monkeypatch):
+    llm.set_api_key("AIzaTest")
+    source = {"title": "Boursorama", "url": "https://boursorama.fr/a"}
+
+    def fake_run_agent(**kwargs):
+        yield llm.LLMEvent(kind="text", text="Le marché est en hausse [1].")
+        yield llm.LLMEvent(kind="sources", result={"sources": [source]})
+        yield llm.LLMEvent(kind="done", text="Le marché est en hausse [1].")
+
+    monkeypatch.setattr(llm, "run_agent", fake_run_agent)
+    at = AppTest.from_string(_CHAT_SCRIPT).run()
+    at.get("chat_input")[0].set_value("Analyse")
+    at.run()
+    _assert_no_error(at)
+    texts = _chat_texts(at)
+    assert any(
+        "Sources web" in text and "Boursorama" in text and "boursorama.fr/a" in text
+        for text in texts
+    )
+    conversation = _session(at, advanced_view.CONVERSATION_KEY)
+    assert conversation[1]["sources"] == [source]
+    # Au run suivant, les sources conservées sont re-rendues.
+    at.run()
+    _assert_no_error(at)
+    texts = _chat_texts(at)
+    assert any("Sources web" in text and "Boursorama" in text for text in texts)
+
+
 # --- Réglages « Analyse IA » ----------------------------------------------------------
 
 
@@ -187,6 +215,23 @@ def test_llm_settings_saves_key_and_model(monkeypatch):
     _assert_no_error(at)
     assert llm.api_key() == "AIzaNouvelle"
     assert llm.model() == "gemini-3.5-flash-lite"
+
+
+def test_llm_settings_web_search_toggle(monkeypatch):
+    assert llm.web_search_enabled() is True  # défaut activé
+    at = AppTest.from_string(_SETTINGS_SCRIPT).run()
+    _assert_no_error(at)
+    checkbox = next(
+        item for item in at.get("checkbox") if item.key == "llm::web_search"
+    )
+    assert checkbox.value is True
+    checkbox.set_value(False)
+    save = next(button for button in at.get("button") if button.key == "llm::save")
+    save.set_value(True)
+    at.run()
+    _assert_no_error(at)
+    assert llm.web_search_enabled() is False
+    llm.set_web_search(True)  # remise à zéro pour les autres tests
 
 
 def test_llm_settings_remove_key(monkeypatch):

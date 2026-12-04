@@ -30,6 +30,14 @@ SYSTEM_PROMPT = (
     "simule-la avec l'outil dédié pour donner les valeurs avant/après."
 )
 
+WEB_SEARCH_NOTE = (
+    " Tu disposes d'une recherche web en direct (Google) : utilise-la pour "
+    "le contexte macroéconomique, l'actualité sectorielle et les annonces "
+    "récentes. Ne t'en sers jamais pour les chiffres du portefeuille : ceux-"
+    "ci viennent exclusivement des outils internes. Résume brièvement ce que "
+    "le web t'a apporté ; les sources seront listées automatiquement."
+)
+
 STARTERS: tuple[tuple[str, str], ...] = (
     (
         "🩺 État de santé",
@@ -61,6 +69,24 @@ STARTERS: tuple[tuple[str, str], ...] = (
         "leur impact probable sur la valorisation.",
     ),
 )
+
+
+def _sources_block(sources: list[dict[str, str]]) -> str:
+    """Bloc « sources web » numéroté, sous la réponse finale."""
+    lines = "\n".join(
+        f"{index}. [{source['title']}]({source['url']})"
+        for index, source in enumerate(sources, start=1)
+    )
+    return f"🌐 **Sources web :**\n{lines}\n"
+
+
+def _message_markdown(message: dict[str, str]) -> str:
+    """Markdown d'un message conservé (sources web si présentes)."""
+    text = message["text"]
+    sources = message.get("sources") or []
+    if message["role"] == "model" and sources:
+        text = f"{text}\n\n{_sources_block(sources)}"
+    return text
 
 
 def _conversation() -> list[dict[str, str]]:
@@ -98,7 +124,8 @@ def _render_setup() -> None:
     st.caption(
         "L'assistant n'invente aucun chiffre : il s'appuie sur les outils de "
         "l'application (portefeuille, note /20, références de marché, "
-        "fondamentaux, actualités, univers PEA, simulation d'arbitrage). " + DISCLAIMER
+        "fondamentaux, actualités, univers PEA, simulation d'arbitrage) et "
+        "sur une recherche web pour le contexte. " + DISCLAIMER
     )
 
 
@@ -109,7 +136,7 @@ def _render_chat() -> None:
     conversation = _conversation()
     for message in conversation:
         with st.chat_message("user" if message["role"] == "user" else "assistant"):
-            st.markdown(message["text"])
+            st.markdown(_message_markdown(message))
     if not conversation:
         _render_starters()
     pending = st.session_state.pop(PENDING_KEY, None)
@@ -124,7 +151,11 @@ def _render_chat() -> None:
             st.markdown(pending)
         answer = _run_agent_and_render(conversation)
         if answer:
-            conversation.append({"role": "model", "text": answer})
+            final_text, sources = answer
+            message: dict[str, str] = {"role": "model", "text": final_text}
+            if sources:
+                message["sources"] = sources
+            conversation.append(message)
         st.session_state[CONVERSATION_KEY] = conversation
 
 
@@ -140,15 +171,24 @@ def _render_starters() -> None:
                     st.rerun()
 
 
-def _run_agent_and_render(conversation: list[dict[str, str]]) -> str | None:
-    """Lance l'analyste ; affiche les marqueurs d'outils puis la réponse."""
+def _run_agent_and_render(
+    conversation: list[dict[str, str]],
+) -> tuple[str, list[dict[str, str]]] | None:
+    """Lance l'analyste ; affiche les marqueurs d'outils puis la réponse.
+
+    Rend ``(texte_final, sources_web)`` ou ``None`` en cas d'erreur.
+    """
     history = [
         {"role": message["role"], "parts": [{"text": message["text"]}]}
         for message in conversation
     ]
-    client = llm_gemini.GeminiClient(llm.api_key() or "", llm.model())
+    web_search = llm.web_search_enabled()
+    client = llm_gemini.GeminiClient(
+        llm.api_key() or "", llm.model(), web_search=web_search
+    )
     tool_lines: list[str] = []
     buffer: list[str] = []
+    sources: list[dict[str, str]] = []
     final_text = ""
     with st.chat_message("assistant"):
         slot = st.empty()
@@ -159,7 +199,7 @@ def _run_agent_and_render(conversation: list[dict[str, str]]) -> str | None:
 
         try:
             for event in llm.run_agent(
-                system=SYSTEM_PROMPT,
+                system=SYSTEM_PROMPT + (WEB_SEARCH_NOTE if web_search else ""),
                 history=history,
                 tools=ai_tools.declarations(),
                 executor=ai_tools.run_tool,
@@ -172,6 +212,8 @@ def _run_agent_and_render(conversation: list[dict[str, str]]) -> str | None:
                     label = ai_tools.tool_label(event.name, event.arguments)
                     tool_lines.append(f"> 🔧 {label}\n\n")
                     _render()
+                elif event.kind == "sources":
+                    sources = list(event.result.get("sources") or [])
                 elif event.kind == "done":
                     final_text = event.text or "".join(buffer)
         except llm.LLMError as exc:
@@ -185,8 +227,16 @@ def _run_agent_and_render(conversation: list[dict[str, str]]) -> str | None:
                 f"({exc.__class__.__name__}). Réessayez."
             )
             return None
-    slot.markdown(f"{''.join(tool_lines)}{final_text}\n\n_{DISCLAIMER}_")
-    return final_text
+    final = "".join(tool_lines) + final_text
+    if sources:
+        final = f"{final}\n\n{_sources_block(sources)}"
+    slot.markdown(f"{final}\n\n_{DISCLAIMER}_")
+    if client.search_degraded:
+        slot.caption(
+            "🌐 Recherche web indisponible pour ce modèle : réponse fondée "
+            "sur les données de l'application."
+        )
+    return final_text, sources
 
 
 # --- Réglages ---------------------------------------------------------------------
@@ -217,10 +267,21 @@ def render_llm_settings() -> None:
             placeholder="AIza… (laissez vide pour conserver la clé actuelle)",
             key="llm::key",
         )
+        web_search = st.checkbox(
+            "🌐 Recherche web en direct (contexte macro et actualité)",
+            value=llm.web_search_enabled(),
+            help=(
+                "L'analyste peut consulter le web (Google) pour le contexte "
+                "macroéconomique et l'actualité. N'affecte que la section "
+                "« Advanced » ; désactivé si le modèle ne la supporte pas."
+            ),
+            key="llm::web_search",
+        )
         column_save, column_test, column_remove = st.columns(3)
         with column_save:
             if st.button("💾 Enregistrer", key="llm::save", width="stretch"):
                 llm.set_model(model_id)
+                llm.set_web_search(web_search)
                 if key.strip():
                     llm.set_api_key(key)
                 st.rerun()

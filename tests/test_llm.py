@@ -10,10 +10,16 @@ from market_screener import llm, llm_gemini
 
 
 class FakeResponse:
-    """Réponse ``requests`` simulée : statut + lignes SSE."""
+    """Réponse ``requests`` simulée : statut + lignes SSE (+ corps texte)."""
 
-    def __init__(self, status_code: int = 200, lines: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        status_code: int = 200,
+        lines: list[str] | None = None,
+        text: str = "",
+    ) -> None:
         self.status_code = status_code
+        self.text = text
         self._lines = lines if lines is not None else []
 
     def iter_lines(self, decode_unicode: bool = True) -> list[str]:
@@ -136,6 +142,70 @@ def test_gemini_payload_error_http_200(monkeypatch):
         llm.LLMError, match="Gemini a renvoyé une erreur : Something bad"
     ):
         list(llm_gemini.GeminiClient("k", "m").stream("s", [], []))
+
+
+def test_gemini_stream_web_search_tools(monkeypatch):
+    posted: list[dict] = []
+
+    def fake_post(url, json=None, headers=None, timeout=None, stream=None):
+        posted.append(json)
+        return FakeResponse(200, ["data: [DONE]"])
+
+    monkeypatch.setattr(llm_gemini.requests, "post", fake_post)
+    declarations = [{"name": "get_portfolio", "description": "d", "parameters": {}}]
+    client = llm_gemini.GeminiClient("k", "m", web_search=True)
+    list(client.stream("s", [], declarations))
+    assert posted[-1]["tools"] == [
+        {"functionDeclarations": declarations},
+        {"google_search": {}},
+    ]
+    list(llm_gemini.GeminiClient("k", "m", web_search=True).stream("s", [], []))
+    assert posted[-1]["tools"] == [{"google_search": {}}]
+    list(llm_gemini.GeminiClient("k", "m").stream("s", [], declarations))
+    assert posted[-1]["tools"] == [{"functionDeclarations": declarations}]
+
+
+def test_gemini_web_search_fallback(monkeypatch):
+    """Modèle qui refuse la recherche web : requête rejouée sans, réponse OK."""
+    ok = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+    posted: list[dict] = []
+
+    def fake_post(url, json=None, headers=None, timeout=None, stream=None):
+        posted.append(json)
+        if len(posted) == 1:
+            body = (
+                '{"error": {"code": 400, "message": "Tool google_search '
+                'is not supported for this model"}}'
+            )
+            return FakeResponse(400, [], text=body)
+        return FakeResponse(200, _sse(ok))
+
+    monkeypatch.setattr(llm_gemini.requests, "post", fake_post)
+    client = llm_gemini.GeminiClient("k", "m", web_search=True)
+    chunks = list(client.stream("s", [], []))
+    assert len(posted) == 2
+    assert "google_search" in json.dumps(posted[0])
+    assert "tools" not in posted[1]
+    assert client.search_degraded
+    parts = chunks[0]["candidates"][0]["content"]["parts"]
+    assert parts[0]["text"] == "ok"
+
+
+def test_gemini_web_search_no_fallback_on_other_error(monkeypatch):
+    calls = 0
+
+    def fake_post(url, json=None, headers=None, timeout=None, stream=None):
+        nonlocal calls
+        calls += 1
+        body = '{"error": {"code": 401, "message": "API key not valid"}}'
+        return FakeResponse(401, [], text=body)
+
+    monkeypatch.setattr(llm_gemini.requests, "post", fake_post)
+    client = llm_gemini.GeminiClient("k", "m", web_search=True)
+    with pytest.raises(llm.LLMError, match="Clé ou modèle refusés"):
+        list(client.stream("s", [], []))
+    assert calls == 1
+    assert not client.search_degraded
 
 
 def test_gemini_ping_ok(monkeypatch):
@@ -268,6 +338,39 @@ def test_run_agent_max_rounds():
     assert "interrompue" in events[-1].text
 
 
+def test_run_agent_yields_web_sources():
+    """Le grounding d'un chunk final remonte comme événement ``sources``."""
+    chunk = {
+        "candidates": [
+            {
+                "content": {"parts": [{"text": "réponse"}]},
+                "groundingMetadata": {
+                    "groundingChunks": [
+                        {"web": {"uri": "https://exemple.fr/a", "title": "A"}},
+                        {"web": {"uri": "https://exemple.fr/b"}},
+                        {"web": {"uri": "https://exemple.fr/a", "title": "A (bis)"}},
+                    ]
+                },
+            }
+        ]
+    }
+    client = ScriptedClient([[chunk]])
+    events = list(
+        llm.run_agent(
+            system="s",
+            history=[{"role": "user", "parts": [{"text": "?"}]}],
+            tools=[],
+            executor=lambda name, arguments: {},
+            client=client,
+        )
+    )
+    assert [event.kind for event in events] == ["text", "sources", "done"]
+    assert events[1].result["sources"] == [
+        {"title": "A", "url": "https://exemple.fr/a"},
+        {"title": "https://exemple.fr/b", "url": "https://exemple.fr/b"},
+    ]
+
+
 def test_run_agent_does_not_mutate_history():
     history = [{"role": "user", "parts": [{"text": "?"}]}]
     script_answer = [{"candidates": [{"content": {"parts": [{"text": "réponse"}]}}]}]
@@ -312,3 +415,11 @@ def test_model_roundtrip():
     assert llm.model() == "gemini-3.5-flash-lite"
     llm.set_model("modele-inconnu")  # ignoré : on garde le modèle valide
     assert llm.model() == "gemini-3.5-flash-lite"
+
+
+def test_web_search_default_and_roundtrip():
+    assert llm.web_search_enabled() is True  # activée par défaut
+    llm.set_web_search(False)
+    assert llm.web_search_enabled() is False
+    llm.set_web_search(True)
+    assert llm.web_search_enabled() is True

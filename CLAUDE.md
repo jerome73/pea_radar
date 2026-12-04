@@ -162,11 +162,14 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
 
 - `llm.py` est le contrat fournisseur-agnostique : `run_agent(system, history,
   tools, executor, client, max_rounds)` émet des `LLMEvent`
-  (`text` / `tool_call` / `tool_result` / `done`) ; le client implémente
-  `stream(system, contents, tools)` et rend des chunks au format Gemini
-  (`candidates[0].content.parts` = `text` / `functionCall`). Ajouter un
-  fournisseur (Ollama, Groq…) = un module client qui produit la même forme de
-  chunks : la boucle, les outils et la vue ne changent pas.
+  (`text` / `tool_call` / `tool_result` / `sources` / `done`) ; le client
+  implémente `stream(system, contents, tools)` et rend des chunks au format
+  Gemini (`candidates[0].content.parts` = `text` / `functionCall`). Ajouter un
+  fournisseur = un module client qui produit la même forme de chunks : la
+  boucle, les outils et la vue ne changent pas (client « OpenAI-compatible »
+  prévu pour DeepSeek, Qwen/DashScope, Ollama local, OpenRouter, Groq…). Les
+  capacités propres à un fournisseur (recherche web) sont portées par le
+  client et remontent en événements génériques (`sources`).
 - `llm_gemini.py` : `POST {model}:streamGenerateContent?alt=sse`, header
   `x-goog-api-key`, chunks SSE `data: {json}`, `data: [DONE]` en fin de flux,
   timeout 90 s. Erreurs traduites en `LLMError` (message FR prêt à afficher) :
@@ -174,11 +177,20 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   refusés », 404 → modèle introuvable, 5xx → indisponible. Piège : Gemini
   renvoie parfois l'erreur (quota/sécurité) avec HTTP 200 dans la charge
   (`_check_payload_error`). `ping()` teste clé + modèle pour le bouton 🧪.
+  Recherche web optionnelle : `GeminiClient(..., web_search=True)` joint
+  `{"google_search": {}}` aux déclarations (grounding Google Search) ; si le
+  modèle ou le tier la refuse (400/404 dont le corps mentionne la recherche),
+  la requête est rejouée sans et `client.search_degraded` est porté. Les
+  sources remontent via `candidates[0].groundingMetadata.groundingChunks`.
 - Configuration : clé et modèle dans `db.app_state` (`llm.gemini.api_key`,
   `llm.model`), repli env `GEMINI_API_KEY` ; `set_api_key("")` retire la clé.
   Modèle par défaut `gemini-3.8-flash` (free tier, stable) ; le sélecteur est
   `llm.MODELS`. La clé n'est jamais affichée (règle « sources ») : champ
-  `password`, placeholder, jamais pré-rempli.
+  `password`, placeholder, jamais pré-rempli. `llm.web_search` (« 1 »/« 0 »,
+  défaut activé) contrôle la recherche web. Règle : **seule la section
+  « Advanced » dépend d'un modèle** — aucun appel LLM au démarrage, dans la
+  navigation ou dans les autres vues (`nav_views()` ne fait qu'un check
+  local de la clé) ; Gemini en panne ne bloque jamais le reste de l'app.
 - `ai_tools.py` : 7 outils enregistrés dans `TOOLS` (fonction + description +
   schéma JSON) — `get_portfolio`, `get_score(period)`, `get_benchmarks(period)`
   (CAC 40, S&P 500 PEA, MSCI World, or GLD, Bitcoin), `get_fundamentals`,
@@ -204,6 +216,9 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   quotas »). Starters en `st.button` en colonnes (`st.pills` crash AppTest) ;
   la conversation est en `st.session_state` (clé `advanced::conversation`),
   `st.chat_input` pour la saisie libre, « 🧹 Nouveau chat » pour repartir.
+  La recherche web est régie par un case dans la section réglages ; la
+  réponse finale peut porter un bloc « 🌐 Sources web » numéroté (conservé
+  dans la conversation — clé `sources` du message — et re-rendu à chaque run).
 
 ## Alertes PEA et documentation
 

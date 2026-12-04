@@ -4,6 +4,10 @@ Sans SDK officiel : un ``POST`` en streaming SSE. Les chunks rendus sont des
 charges Gemini brutes (``candidates[0].content.parts`` = ``text`` /
 ``functionCall``) : un adaptateur d'un autre fournisseur (Ollama, Groq…) peut
 produire exactement la même forme sans toucher à la boucle d'agent.
+
+La recherche web (grounding Google Search) est une capacité optionnelle :
+si le modèle ou le tier la refuse (HTTP 400/404 explicite), la requête est
+rejouée sans et le client porte le drapeau ``search_degraded``.
 """
 
 from __future__ import annotations
@@ -22,13 +26,54 @@ TIMEOUT_SECONDS = 90
 #: Marqueurs d'un message d'erreur (429 parfois renvoyé avec HTTP 200).
 _QUOTA_MARKERS = ("quota", "rate", "limit", "too many", "429")
 
+#: Marqueurs d'un refus de la recherche web (grounding Google Search).
+_SEARCH_MARKERS = ("google_search", "search grounding", "grounding", "search tool")
+
 
 class GeminiClient:
     """Client Gemini en streaming pour une paire (clé, modèle)."""
 
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, web_search: bool = False) -> None:
         self._api_key = api_key
         self._model = model
+        self._web_search = web_search
+        #: True si la requête a été rejouée sans recherche web (refusée).
+        self.search_degraded = False
+
+    def _payload(
+        self,
+        system: str,
+        contents: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": contents,
+            "generationConfig": {"temperature": 0.4},
+        }
+        tool_payloads: list[dict[str, Any]] = []
+        if tools:
+            tool_payloads.append({"functionDeclarations": tools})
+        if self._web_search:
+            tool_payloads.append({"google_search": {}})
+        if tool_payloads:
+            payload["tools"] = tool_payloads
+        return payload
+
+    def _post(self, url: str, payload: dict[str, Any]) -> requests.Response:
+        try:
+            return requests.post(
+                url,
+                json=payload,
+                headers={"x-goog-api-key": self._api_key},
+                timeout=TIMEOUT_SECONDS,
+                stream=True,
+            )
+        except requests.RequestException as exc:
+            raise LLMError(
+                f"Impossible de contacter Gemini ({exc.__class__.__name__}). "
+                "Vérifiez votre connexion réseau."
+            ) from exc
 
     def stream(
         self,
@@ -41,27 +86,19 @@ class GeminiClient:
         Raises:
             LLMError: réseau, HTTP 4xx/5xx ou erreur dans la charge (quota).
         """
-        payload: dict[str, Any] = {
-            "systemInstruction": {"parts": [{"text": system}]},
-            "contents": contents,
-            "generationConfig": {"temperature": 0.4},
-        }
-        if tools:
-            payload["tools"] = [{"functionDeclarations": tools}]
         url = f"{API_BASE}/{self._model}:streamGenerateContent?alt=sse"
-        try:
-            response = requests.post(
-                url,
-                json=payload,
-                headers={"x-goog-api-key": self._api_key},
-                timeout=TIMEOUT_SECONDS,
-                stream=True,
+        response = self._post(url, self._payload(system, contents, tools))
+        if (
+            self._web_search
+            and response.status_code in (400, 404)
+            and any(
+                marker in (response.text or "").lower() for marker in _SEARCH_MARKERS
             )
-        except requests.RequestException as exc:
-            raise LLMError(
-                f"Impossible de contacter Gemini ({exc.__class__.__name__}). "
-                "Vérifiez votre connexion réseau."
-            ) from exc
+        ):
+            # Le modèle ou le tier refuse la recherche web : on rejoue sans.
+            self._web_search = False
+            self.search_degraded = True
+            response = self._post(url, self._payload(system, contents, tools))
         _classify_http_error(response.status_code)
         for line in response.iter_lines(decode_unicode=True):
             if not line:

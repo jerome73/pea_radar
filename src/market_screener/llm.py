@@ -2,9 +2,11 @@
 
 Le LLM ne connaît aucun chiffre par lui-même : il n'interprète que les
 résultats des outils (logique pure de l'application). Ajouter un fournisseur
-(Ollama, Groq…) ne demande qu'un module client qui implémente le même
-protocole ``stream(system, contents, tools) -> chunks`` ; la boucle, les
-outils et les vues ne changent pas.
+(Gemini, API compatibles OpenAI, Ollama local…) ne demande qu'un module
+client qui implémente le même protocole ``stream(system, contents, tools)
+-> chunks`` ; la boucle, les outils et les vues ne changent pas. Les
+capacités propres à un fournisseur (recherche web, par exemple) sont portées
+par le client et remontent sous forme d'événements génériques (``sources``).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ MODELS: tuple[tuple[str, str], ...] = (
 
 STATE_KEY_API = "llm.gemini.api_key"
 STATE_KEY_MODEL = "llm.model"
+STATE_KEY_WEB_SEARCH = "llm.web_search"
 ENV_KEY = "GEMINI_API_KEY"
 
 
@@ -70,6 +73,22 @@ def set_model(model_id: str) -> None:
         db.state_set(STATE_KEY_MODEL, model_id)
 
 
+def web_search_enabled() -> bool:
+    """Recherche web dans l'analyse (activée par défaut, désactivable).
+
+    Utilisée uniquement par la section « Advanced » : le reste de
+    l'application ne dépend jamais d'un modèle.
+    """
+    value = db.state_get(STATE_KEY_WEB_SEARCH)
+    if value in ("0", "1"):
+        return value == "1"
+    return True
+
+
+def set_web_search(enabled: bool) -> None:
+    db.state_set(STATE_KEY_WEB_SEARCH, "1" if enabled else "0")
+
+
 def is_configured() -> bool:
     """La section « Advanced » n'est visible que si une clé est présente."""
     return api_key() is not None
@@ -83,8 +102,10 @@ class LLMEvent:
     """Événement émis par :func:`run_agent`.
 
     ``kind`` vaut ``"text"`` (fragment de la réponse, à afficher en direct),
-    ``"tool_call"`` / ``"tool_result"`` (marqueurs d'outils) ou ``"done"``
-    (``text`` = réponse finale complète, à conserver dans la conversation).
+    ``"tool_call"`` / ``"tool_result"`` (marqueurs d'outils), ``"sources"``
+    (sources web jointes par le fournisseur : ``result["sources"]`` = liste
+    de ``{"title", "url"}``) ou ``"done"`` (``text`` = réponse finale
+    complète, à conserver dans la conversation).
     """
 
     kind: str
@@ -104,6 +125,33 @@ def _chunk_parts(chunk: Any) -> list[dict[str, Any]]:
     content = candidates[0].get("content") or {}
     parts = content.get("parts") or []
     return [part for part in parts if isinstance(part, dict)]
+
+
+def _chunk_grounding(chunk: Any) -> list[dict[str, str]]:
+    """Sources web jointes par le fournisseur (grounding), si présentes."""
+    if not isinstance(chunk, dict):
+        return []
+    candidates = chunk.get("candidates") or []
+    if not candidates or not isinstance(candidates[0], dict):
+        return []
+    metadata = candidates[0].get("groundingMetadata")
+    if not isinstance(metadata, dict):
+        return []
+    sources: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in metadata.get("groundingChunks") or []:
+        if not isinstance(item, dict):
+            continue
+        web = item.get("web")
+        if not isinstance(web, dict):
+            continue
+        url = str(web.get("uri") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        title = str(web.get("title") or "").strip()
+        sources.append({"title": title or url, "url": url})
+    return sources
 
 
 def run_agent(
@@ -130,7 +178,9 @@ def run_agent(
     for _ in range(max_rounds):
         parts: list[dict[str, Any]] = []
         text_parts: list[str] = []
+        grounding: list[dict[str, str]] = []
         for chunk in client.stream(system, contents, tools):
+            grounding.extend(_chunk_grounding(chunk))
             for part in _chunk_parts(chunk):
                 if "functionCall" in part:
                     parts.append(part)
@@ -143,10 +193,12 @@ def run_agent(
         if not calls:
             if not last_text:
                 raise LLMError(
-                    "Gemini n'a renvoyé aucune réponse (réponse vide ou "
+                    "Le modèle n'a renvoyé aucune réponse (réponse vide ou "
                     "bloquée). Réessayez, éventuellement avec une autre "
                     "formulation."
                 )
+            if grounding:
+                yield LLMEvent(kind="sources", result={"sources": grounding})
             yield LLMEvent(kind="done", text=last_text)
             return
         contents.append({"role": "model", "parts": parts})
