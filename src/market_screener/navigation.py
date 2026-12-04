@@ -19,13 +19,13 @@ VIEW_ABOUT = "about"
 
 VIEW_LABELS = {
     VIEW_HOME: "🏠 Accueil",
-    VIEW_SCREENER: "Screener",
-    VIEW_PORTFOLIO: "Portefeuille",
+    VIEW_SCREENER: "🔎 Screener",
+    VIEW_PORTFOLIO: "💼 Portefeuille",
     VIEW_PERFORMANCE: "📊 Performance",
-    VIEW_IDEAS: "Idées",
-    VIEW_IMPORT: "Importer",
-    VIEW_ALERTS: "Alertes",
-    VIEW_UNIVERSE: "Univers PEA",
+    VIEW_IDEAS: "💡 Idées",
+    VIEW_IMPORT: "📥 Importer",
+    VIEW_ALERTS: "🔔 Alertes",
+    VIEW_UNIVERSE: "📡 Univers PEA",
     VIEW_DOCS: "Mode d'emploi",
     VIEW_ABOUT: "À propos de l'auteur",
 }

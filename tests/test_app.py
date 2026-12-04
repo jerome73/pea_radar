@@ -19,7 +19,19 @@ def test_view_labels_are_unique_and_reversible():
 
     assert len(set(VIEW_LABELS.values())) == len(VIEW_LABELS)
     assert all(VIEW_FROM_LABEL[label] == view for view, label in VIEW_LABELS.items())
-    assert "Alertes" in VIEW_LABELS.values()
+    assert "🔔 Alertes" in VIEW_LABELS.values()
+    # Les fonctions clés de la navigation sont icônées.
+    for label in (
+        "🏠 Accueil",
+        "🔎 Screener",
+        "💼 Portefeuille",
+        "📊 Performance",
+        "💡 Idées",
+        "📥 Importer",
+        "🔔 Alertes",
+        "📡 Univers PEA",
+    ):
+        assert label in VIEW_LABELS.values(), label
     nav_labels = [VIEW_LABELS[view] for view in NAV_VIEWS]
     assert "Documentation" not in nav_labels
     assert "Mode d'emploi" not in nav_labels
