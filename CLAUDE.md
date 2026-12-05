@@ -191,6 +191,9 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   « Advanced » dépend d'un modèle** — aucun appel LLM au démarrage, dans la
   navigation ou dans les autres vues (`nav_views()` ne fait qu'un check
   local de la clé) ; Gemini en panne ne bloque jamais le reste de l'app.
+  Garantie testée par `tests/test_llm_isolation.py` : l'app complète est
+  rendue vue par vue avec les points d'entrée du LLM piégés (sans clé) ou
+  en panne (clé configurée), réseau bloqué.
 - `ai_tools.py` : 7 outils enregistrés dans `TOOLS` (fonction + description +
   schéma JSON) — `get_portfolio`, `get_score(period)`, `get_benchmarks(period)`
   (CAC 40, S&P 500 PEA, MSCI World, or GLD, Bitcoin), `get_fundamentals`,
