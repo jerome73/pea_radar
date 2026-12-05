@@ -2,16 +2,17 @@
 
 Le modèle ne connaît aucun chiffre par lui-même : tous les nombres sont
 fournis par les outils de l'application (``ai_tools``) via la boucle
-``llm.run_agent``. La conversation est conservée en session ; la clé et le
-modèle se règlent dans la sidebar (« ⚙️ Réglages → 🧠 Analyse IA ») et la clé
-n'est jamais affichée.
+``llm.run_agent``. La conversation est conservée en session ; le
+fournisseur (Gemini ou API compatible OpenAI : DeepSeek, Qwen, Ollama
+local…), le modèle et la clé se règlent dans la sidebar (« ⚙️ Réglages →
+🧠 Analyse IA ») et la clé n'est jamais affichée.
 """
 
 from __future__ import annotations
 
 import streamlit as st
 
-from market_screener import ai_tools, llm, llm_gemini
+from market_screener import ai_tools, llm, llm_openai
 
 CONVERSATION_KEY = "advanced::conversation"
 PENDING_KEY = "advanced::pending"
@@ -116,10 +117,12 @@ def render_advanced_page() -> None:
 def _render_setup() -> None:
     """Écran d'accueil : comment activer l'analyse IA."""
     st.info(
-        "Activez l'analyse IA : une clé d'API **Gemini** gratuite (free tier) "
-        "suffit. Elle se saisit dans la barre latérale, **⚙️ Réglages → "
-        "🧠 Analyse IA** (modèle, clé et test de connexion). La clé reste "
-        "stockée localement et n'est jamais affichée."
+        "Activez l'analyse IA dans la barre latérale, **⚙️ Réglages → "
+        "🧠 Analyse IA** : choisissez un fournisseur (**Gemini** — free tier "
+        "gratuit — ou une **API compatible OpenAI** : DeepSeek, Qwen, "
+        "OpenRouter, Groq, Ollama local…), le modèle, la clé, et testez la "
+        "connexion. La clé reste stockée localement et n'est jamais "
+        "affichée."
     )
     st.caption(
         "L'assistant n'invente aucun chiffre : il s'appuie sur les outils de "
@@ -182,10 +185,8 @@ def _run_agent_and_render(
         {"role": message["role"], "parts": [{"text": message["text"]}]}
         for message in conversation
     ]
-    web_search = llm.web_search_enabled()
-    client = llm_gemini.GeminiClient(
-        llm.api_key() or "", llm.model(), web_search=web_search
-    )
+    web_search = llm.web_search_supported() and llm.web_search_enabled()
+    client = llm.build_client()
     tool_lines: list[str] = []
     buffer: list[str] = []
     sources: list[dict[str, str]] = []
@@ -242,64 +243,142 @@ def _run_agent_and_render(
 # --- Réglages ---------------------------------------------------------------------
 
 
+#: Libellés des fournisseurs (identifiant → libellé).
+PROVIDER_LABELS = {
+    llm.PROVIDER_GEMINI: "Gemini (free tier Google)",
+    llm.PROVIDER_OPENAI: "Compatible OpenAI (DeepSeek, Qwen, Ollama…)",
+}
+
+
+def _on_openai_preset() -> None:
+    """Pré-remplit la base URL et le modèle du service choisi.
+
+    Un service choisi remplace les champs (modifiables ensuite : on peut
+    personnaliser la base URL ou le nom du modèle avant d'enregistrer).
+    """
+    preset = llm_openai.PRESET_BY_LABEL.get(
+        st.session_state.get("llm::openai::preset", "")
+    )
+    if not preset:
+        return
+    base_url, model = preset
+    st.session_state["llm::openai::base_url"] = base_url
+    st.session_state["llm::openai::model"] = model
+
+
 def render_llm_settings() -> None:
-    """Section « 🧠 Analyse IA » des réglages : modèle et clé (jamais affichée)."""
-    with st.expander("🧠 Analyse IA (Gemini)"):
+    """Section « 🧠 Analyse IA » : fournisseur, modèle, clé (jamais affichée)."""
+    with st.expander("🧠 Analyse IA"):
         st.caption(
-            "L'analyse IA (section « Advanced ») utilise le free tier gratuit "
-            "de Gemini. La clé est stockée localement dans l'état de "
-            "l'application et n'est jamais affichée."
+            "L'analyse IA (section « Advanced ») utilise un modèle que vous "
+            "configurez : Gemini (free tier gratuit) ou une API compatible "
+            "OpenAI (DeepSeek, Qwen, OpenRouter, Groq, Ollama local…). La "
+            "clé est stockée localement et n'est jamais affichée."
         )
-        options = tuple(model_id for model_id, _ in llm.MODELS)
-        labels = dict(llm.MODELS)
-        current = llm.model()
-        index = options.index(current) if current in options else 0
-        model_id = st.selectbox(
-            "Modèle",
-            options,
-            index=index,
-            format_func=labels.get,
-            key="llm::model",
+        provider_id = st.selectbox(
+            "Fournisseur",
+            options=tuple(PROVIDER_LABELS),
+            format_func=PROVIDER_LABELS.get,
+            index=tuple(PROVIDER_LABELS).index(llm.provider()),
+            key="llm::provider",
         )
+        if provider_id == llm.PROVIDER_GEMINI:
+            options = tuple(model_id for model_id, _ in llm.MODELS)
+            labels = dict(llm.MODELS)
+            current = llm.model()
+            index = options.index(current) if current in options else 0
+            model_id = st.selectbox(
+                "Modèle",
+                options,
+                index=index,
+                format_func=labels.get,
+                key="llm::model",
+            )
+            key_label = "Clé d'API Gemini"
+            key_placeholder = "AIza… (laissez vide pour conserver la clé actuelle)"
+        else:
+            st.selectbox(
+                "Service (pré-remplit la base URL et le modèle)",
+                options=tuple(label for label, _, _ in llm_openai.PRESETS),
+                key="llm::openai::preset",
+                on_change=_on_openai_preset,
+            )
+            base_url = st.text_input(
+                "Base URL",
+                value=llm.openai_base_url_stored(),
+                placeholder="http://localhost:11434/v1 (Ollama local)…",
+                key="llm::openai::base_url",
+            )
+            model_id = st.text_input(
+                "Nom du modèle",
+                value=llm.openai_model(),
+                placeholder="deepseek-chat, qwen-plus, qwen3:8b (Ollama)…",
+                key="llm::openai::model",
+                help="Nom exact du modèle (« ollama list » pour Ollama).",
+            )
+            key_label = "Clé d'API (optionnelle pour Ollama local)"
+            key_placeholder = "sk-… (laissez vide pour conserver la clé actuelle)"
         key = st.text_input(
-            "Clé d'API Gemini",
+            key_label,
             type="password",
-            placeholder="AIza… (laissez vide pour conserver la clé actuelle)",
+            placeholder=key_placeholder,
             key="llm::key",
         )
-        web_search = st.checkbox(
-            "🌐 Recherche web en direct (contexte macro et actualité)",
-            value=llm.web_search_enabled(),
-            help=(
-                "L'analyste peut consulter le web (Google) pour le contexte "
-                "macroéconomique et l'actualité. N'affecte que la section "
-                "« Advanced » ; désactivé si le modèle ne la supporte pas."
-            ),
-            key="llm::web_search",
-        )
+        web_search = True
+        if provider_id == llm.PROVIDER_GEMINI:
+            web_search = st.checkbox(
+                "🌐 Recherche web en direct (contexte macro et actualité)",
+                value=llm.web_search_enabled(),
+                help=(
+                    "L'analyste peut consulter le web (Google) pour le "
+                    "contexte macroéconomique et l'actualité. N'affecte que "
+                    "la section « Advanced » ; indisponible avec un "
+                    "fournisseur compatible OpenAI."
+                ),
+                key="llm::web_search",
+            )
         column_save, column_test, column_remove = st.columns(3)
         with column_save:
             if st.button("💾 Enregistrer", key="llm::save", width="stretch"):
-                llm.set_model(model_id)
-                llm.set_web_search(web_search)
+                llm.set_provider(provider_id)
+                if provider_id == llm.PROVIDER_GEMINI:
+                    llm.set_model(model_id)
+                    llm.set_web_search(web_search)
+                else:
+                    llm.set_openai_base_url(base_url)
+                    llm.set_model(model_id)
                 if key.strip():
                     llm.set_api_key(key)
                 st.rerun()
         with column_test:
+            if provider_id == llm.PROVIDER_GEMINI:
+                test_disabled = not llm.is_configured() and not key.strip()
+            else:
+                test_disabled = not model_id.strip()
             if st.button(
                 "🧪 Tester",
                 key="llm::test",
                 width="stretch",
-                disabled=not llm.is_configured() and not key.strip(),
+                disabled=test_disabled,
             ):
-                probe_key = key.strip() or llm.api_key()
-                if not probe_key:
-                    st.warning("Saisissez ou enregistrez d'abord une clé.")
-                else:
-                    try:
-                        st.success(llm_gemini.ping(probe_key, model_id))
-                    except llm.LLMError as exc:
-                        st.error(str(exc))
+                try:
+                    if provider_id == llm.PROVIDER_GEMINI:
+                        probe_key = key.strip() or llm.api_key()
+                        if not probe_key:
+                            st.warning("Saisissez ou enregistrez d'abord une clé.")
+                        else:
+                            st.success(llm.ping(provider_id, probe_key, model_id))
+                    else:
+                        st.success(
+                            llm.ping(
+                                provider_id,
+                                key.strip() or llm.api_key(),
+                                model_id.strip(),
+                                base_url=base_url.strip(),
+                            )
+                        )
+                except llm.LLMError as exc:
+                    st.error(str(exc))
         with column_remove:
             if st.button(
                 "🗑️ Retirer",

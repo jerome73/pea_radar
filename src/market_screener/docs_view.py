@@ -200,22 +200,26 @@ def _render_features() -> None:
         (
             "🧠 Advanced — analyse du portefeuille par IA",
             "Assistant conversationnel qui analyse le portefeuille actif avec "
-            "un modèle Gemini (free tier gratuit : clé d'API locale, jamais "
-            "affichée). Boutons de départ (état de santé, comparaison aux "
-            "références, concentrations, arbitrages, actualités) puis questions "
-            "libres ; la conversation est conservée pendant la session et « 🧹 "
-            "Nouveau chat » l'efface. Le modèle ne connaît aucun chiffre par "
-            "lui-même : tous les nombres proviennent des outils de "
-            "l'application — portefeuille, note /20, références de marché, "
-            "fondamentaux, actualités, univers PEA et simulation d'arbitrage "
-            "avant/après — signalés par des marqueurs 🔧 dans la réponse. Une "
-            "recherche web en direct (Google) complète le contexte macro et "
-            "l'actualité : les sources consultées sont listées sous la réponse "
-            "(🌐) ; elle se désactive dans les réglages et le modèle continue "
-            "sans elle s'il ne la supporte pas. Le modèle et la clé se "
-            "choisissent dans ⚙️ Réglages → « 🧠 Analyse IA » (avec test de "
-            "connexion) ; la section n'apparaît dans la navigation que si une "
-            "clé est enregistrée. Indication, pas un conseil en "
+            "un modèle que vous configurez : Gemini (free tier gratuit) ou une "
+            "API compatible OpenAI — DeepSeek, Qwen, OpenRouter, Groq ou un "
+            "serveur local comme Ollama (sans clé) ; la clé reste stockée "
+            "localement et n'est jamais affichée. Boutons de départ (état de "
+            "santé, comparaison aux références, concentrations, arbitrages, "
+            "actualités) puis questions libres ; la conversation est "
+            "conservée pendant la session et « 🧹 Nouveau chat » l'efface. Le "
+            "modèle ne connaît aucun chiffre par lui-même : tous les nombres "
+            "proviennent des outils de l'application — portefeuille, note /20, "
+            "références de marché, fondamentaux, actualités, univers PEA et "
+            "simulation d'arbitrage avant/après — signalés par des marqueurs "
+            "🔧 dans la réponse. Une recherche web en direct (Google, "
+            "spécifique à Gemini) complète le contexte macro et l'actualité : "
+            "les sources consultées sont listées sous la réponse (🌐) ; elle "
+            "se désactive dans les réglages et le modèle continue sans elle "
+            "s'il ne la supporte pas. Le fournisseur, le modèle et la clé se "
+            "règlent dans ⚙️ Réglages → « 🧠 Analyse IA » (avec test de "
+            "connexion) ; la section n'apparaît dans la navigation que si le "
+            "fournisseur est configuré (clé pour Gemini, nom de modèle pour "
+            "un fournisseur local). Indication, pas un conseil en "
             "investissement.",
         ),
         (
@@ -309,8 +313,8 @@ def _render_features() -> None:
             "Nombre d'actualités affichées sur une fiche, état des fournisseurs "
             "et consommation journalière (sans jamais afficher les clés), test "
             "manuel des sources, vidage du cache, configuration de l'analyse IA "
-            "(modèle Gemini, clé d'API, test de connexion) et accès à cette "
-            "documentation.",
+            "(fournisseur Gemini ou compatible OpenAI, modèle, base URL, clé "
+            "d'API, test de connexion) et accès à cette documentation.",
         ),
         (
             "⭐ Suivis — liste de suivi locale",

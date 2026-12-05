@@ -194,21 +194,31 @@ def test_chat_renders_web_sources(monkeypatch):
 # --- Réglages « Analyse IA » ----------------------------------------------------------
 
 
+def _selectbox(at: AppTest, key: str):
+    return next(item for item in at.get("selectbox") if item.key == key)
+
+
+def _text_input(at: AppTest, key: str):
+    return next(item for item in at.get("text_input") if item.key == key)
+
+
 def test_llm_settings_renders(monkeypatch):
     at = AppTest.from_string(_SETTINGS_SCRIPT).run()
     _assert_no_error(at)
-    selectbox = at.get("selectbox")[0]
-    assert selectbox.value in [model_id for model_id, _ in llm.MODELS]
-    assert len(at.get("text_input")) == 1
+    provider = _selectbox(at, "llm::provider")
+    assert provider.value == llm.PROVIDER_GEMINI
+    # Mode Gemini : selectbox modèle + champ clé (et case recherche web).
+    model = _selectbox(at, "llm::model")
+    assert model.value in [model_id for model_id, _ in llm.MODELS]
+    assert [item.key for item in at.get("text_input")] == ["llm::key"]
     keys = {button.key for button in at.get("button")}
     assert {"llm::save", "llm::test", "llm::remove"} <= keys
 
 
 def test_llm_settings_saves_key_and_model(monkeypatch):
     at = AppTest.from_string(_SETTINGS_SCRIPT).run()
-    at.get("text_input")[0].set_value("AIzaNouvelle")
-    selectbox = at.get("selectbox")[0]
-    selectbox.set_value("gemini-3.5-flash-lite")
+    _text_input(at, "llm::key").set_value("AIzaNouvelle")
+    _selectbox(at, "llm::model").set_value("gemini-3.5-flash-lite")
     save = next(button for button in at.get("button") if button.key == "llm::save")
     save.set_value(True)
     at.run()
@@ -275,3 +285,62 @@ def test_llm_settings_test_button(monkeypatch):
     _assert_no_error(at)
     successes = " ".join(success.value for success in at.get("success"))
     assert "Clé et modèle fonctionnent" in successes
+
+
+# --- Réglages : fournisseur « compatible OpenAI » ------------------------------------
+
+
+def _switch_to_openai(at: AppTest) -> None:
+    _selectbox(at, "llm::provider").set_value(llm.PROVIDER_OPENAI)
+    at.run()
+    _assert_no_error(at)
+
+
+def test_llm_settings_openai_mode_widgets():
+    at = AppTest.from_string(_SETTINGS_SCRIPT).run()
+    _switch_to_openai(at)
+    # Pas le selectbox modèle Gemini, mais le selectbox « service ».
+    selectboxes = {item.key for item in at.get("selectbox")}
+    assert selectboxes == {"llm::provider", "llm::openai::preset"}
+    # Base URL, nom du modèle (libre) et clé (optionnelle).
+    assert {item.key for item in at.get("text_input")} == {
+        "llm::openai::base_url",
+        "llm::openai::model",
+        "llm::key",
+    }
+    # La recherche web est une capacité Gemini : case absente.
+    assert not [c for c in at.get("checkbox") if c.key == "llm::web_search"]
+
+
+def test_llm_settings_openai_preset_prefill():
+    at = AppTest.from_string(_SETTINGS_SCRIPT).run()
+    _switch_to_openai(at)
+    _selectbox(at, "llm::openai::preset").set_value("DeepSeek")
+    at.run()
+    _assert_no_error(at)
+    assert (
+        _text_input(at, "llm::openai::base_url").value == "https://api.deepseek.com/v1"
+    )
+    assert _text_input(at, "llm::openai::model").value == "deepseek-chat"
+
+
+def test_llm_settings_saves_openai_without_key():
+    """Fournisseur local (Ollama) : configuré sans aucune clé."""
+    at = AppTest.from_string(_SETTINGS_SCRIPT).run()
+    _switch_to_openai(at)
+    _text_input(at, "llm::openai::base_url").set_value("http://localhost:11434/v1")
+    _text_input(at, "llm::openai::model").set_value("qwen3:8b")
+    save = next(button for button in at.get("button") if button.key == "llm::save")
+    save.set_value(True)
+    at.run()
+    _assert_no_error(at)
+    assert llm.provider() == llm.PROVIDER_OPENAI
+    assert llm.openai_base_url() == "http://localhost:11434/v1"
+    assert llm.model() == "qwen3:8b"
+    assert llm.api_key() is None
+    assert llm.is_configured()
+    assert navigation.VIEW_ADVANCED in navigation.nav_views()
+    # Au rerun post-enregistrement, les valeurs enregistrées sont affichées.
+    assert _text_input(at, "llm::openai::base_url").value == "http://localhost:11434/v1"
+    assert _text_input(at, "llm::openai::model").value == "qwen3:8b"
+    assert _selectbox(at, "llm::provider").value == llm.PROVIDER_OPENAI

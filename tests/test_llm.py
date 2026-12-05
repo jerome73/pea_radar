@@ -417,6 +417,108 @@ def test_model_roundtrip():
     assert llm.model() == "gemini-3.5-flash-lite"
 
 
+def test_gemini_model_legacy_fallback():
+    """Le stockage d'avant phase 3 (``llm.model``) est encore lu."""
+    from market_screener import db
+
+    db.state_set(llm.STATE_KEY_MODEL, "gemini-3.5-flash-lite")
+    assert llm.model() == "gemini-3.5-flash-lite"
+    llm.set_model("gemini-4-hydrogen")
+    assert llm.model() == "gemini-4-hydrogen"
+    # L'écriture va dans le stockage par fournisseur ; le legacy reste intact.
+    assert db.state_get(llm.STATE_KEY_GEMINI_MODEL) == "gemini-4-hydrogen"
+    assert db.state_get(llm.STATE_KEY_MODEL) == "gemini-3.5-flash-lite"
+    # Un legacy invalide est ignoré au profit du défaut.
+    db.state_set(llm.STATE_KEY_MODEL, "modele-ancien-casse")
+    assert llm.model() == "gemini-4-hydrogen"
+
+
+# --- Multi-fournisseurs ---------------------------------------------------------------
+
+
+def test_provider_roundtrip():
+    assert llm.provider() == llm.PROVIDER_GEMINI
+    llm.set_provider(" openai ")
+    assert llm.provider() == llm.PROVIDER_OPENAI
+    llm.set_provider("inconnu")  # ignoré : on garde le fournisseur courant
+    assert llm.provider() == llm.PROVIDER_OPENAI
+    llm.set_provider(llm.PROVIDER_GEMINI)
+    assert llm.provider() == llm.PROVIDER_GEMINI
+
+
+def test_openai_keys_and_model_roundtrip():
+    from market_screener import db
+
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    assert llm.api_key() is None
+    assert llm.model() == ""
+    assert not llm.is_configured()  # pas encore de modèle
+    llm.set_model("qwen3:8b")
+    assert llm.model() == "qwen3:8b"
+    assert llm.is_configured()  # local : un nom de modèle suffit
+    llm.set_api_key("sk-qwen")
+    assert llm.api_key() == "sk-qwen"
+    assert db.state_get(llm.STATE_KEY_OPENAI_API) == "sk-qwen"
+    llm.remove_api_key()
+    assert llm.api_key() is None
+    assert not llm.is_configured()  # le retrait efface aussi le modèle
+    # La clé OpenAI ne touche pas au stockage Gemini.
+    assert db.state_get(llm.STATE_KEY_API) is None
+    llm.set_provider(llm.PROVIDER_GEMINI)
+
+
+def test_openai_key_isolated_from_gemini():
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    llm.set_api_key("sk-qwen")
+    llm.set_provider(llm.PROVIDER_GEMINI)
+    assert llm.api_key() is None
+
+
+def test_openai_base_url_default_and_roundtrip():
+    assert llm.openai_base_url() == llm.OPENAI_DEFAULT_BASE_URL
+    assert llm.openai_base_url_stored() == ""
+    llm.set_openai_base_url("  http://localhost:11434/v1  ")
+    assert llm.openai_base_url_stored() == "http://localhost:11434/v1"
+    assert llm.openai_base_url() == "http://localhost:11434/v1"
+    assert llm.openai_model() == ""
+
+
+def test_web_search_supported_by_provider():
+    assert llm.web_search_supported() is True  # défaut : Gemini
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    assert llm.web_search_supported() is False
+    llm.set_provider(llm.PROVIDER_GEMINI)
+
+
+def test_build_client_dispatches_gemini():
+    from market_screener import llm_gemini
+
+    llm.set_api_key("AIzaTest")
+    client = llm.build_client()
+    assert isinstance(client, llm_gemini.GeminiClient)
+
+
+def test_build_client_dispatches_openai(monkeypatch):
+    from market_screener import llm_openai
+
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    llm.set_model("deepseek-chat")
+    llm.set_api_key("sk-test")
+    llm.set_openai_base_url("https://api.deepseek.com/v1")
+    posted: dict = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None, stream=None):
+        posted.update(url=url, headers=headers)
+        return FakeResponse(200, ["data: [DONE]"])
+
+    monkeypatch.setattr(llm_openai.requests, "post", fake_post)
+    client = llm.build_client()
+    assert isinstance(client, llm_openai.OpenAIClient)
+    list(client.stream("s", [{"role": "user", "parts": [{"text": "?"}]}], []))
+    assert posted["url"] == "https://api.deepseek.com/v1/chat/completions"
+    assert posted["headers"]["Authorization"] == "Bearer sk-test"
+
+
 def test_web_search_default_and_roundtrip():
     assert llm.web_search_enabled() is True  # activée par défaut
     llm.set_web_search(False)

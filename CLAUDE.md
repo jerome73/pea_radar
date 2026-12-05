@@ -166,10 +166,13 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   implémente `stream(system, contents, tools)` et rend des chunks au format
   Gemini (`candidates[0].content.parts` = `text` / `functionCall`). Ajouter un
   fournisseur = un module client qui produit la même forme de chunks : la
-  boucle, les outils et la vue ne changent pas (client « OpenAI-compatible »
-  prévu pour DeepSeek, Qwen/DashScope, Ollama local, OpenRouter, Groq…). Les
-  capacités propres à un fournisseur (recherche web) sont portées par le
-  client et remontent en événements génériques (`sources`).
+  boucle, les outils et la vue ne changent pas. Les capacités propres à un
+  fournisseur (recherche web) sont portées par le client et remontent en
+  événements génériques (`sources`). Multi-fournisseurs : `provider()` /
+  `set_provider()` (`gemini` par défaut / `openai`), `api_key()` / `model()`
+  provider-aware, `build_client()` fabrique le client du fournisseur
+  configuré, `ping(provider_id, clé, modèle, base_url)` (bouton 🧪) teste la
+  configuration **en cours d'édition**.
 - `llm_gemini.py` : `POST {model}:streamGenerateContent?alt=sse`, header
   `x-goog-api-key`, chunks SSE `data: {json}`, `data: [DONE]` en fin de flux,
   timeout 90 s. Erreurs traduites en `LLMError` (message FR prêt à afficher) :
@@ -182,18 +185,39 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   modèle ou le tier la refuse (400/404 dont le corps mentionne la recherche),
   la requête est rejouée sans et `client.search_degraded` est porté. Les
   sources remontent via `candidates[0].groundingMetadata.groundingChunks`.
-- Configuration : clé et modèle dans `db.app_state` (`llm.gemini.api_key`,
-  `llm.model`), repli env `GEMINI_API_KEY` ; `set_api_key("")` retire la clé.
-  Modèle par défaut `gemini-3.8-flash` (free tier, stable) ; le sélecteur est
-  `llm.MODELS`. La clé n'est jamais affichée (règle « sources ») : champ
-  `password`, placeholder, jamais pré-rempli. `llm.web_search` (« 1 »/« 0 »,
-  défaut activé) contrôle la recherche web. Règle : **seule la section
-  « Advanced » dépend d'un modèle** — aucun appel LLM au démarrage, dans la
-  navigation ou dans les autres vues (`nav_views()` ne fait qu'un check
-  local de la clé) ; Gemini en panne ne bloque jamais le reste de l'app.
-  Garantie testée par `tests/test_llm_isolation.py` : l'app complète est
-  rendue vue par vue avec les points d'entrée du LLM piégés (sans clé) ou
-  en panne (clé configurée), réseau bloqué.
+- `llm_openai.py` : tout endpoint `POST /chat/completions` (protocole
+  OpenAI, SSE) — DeepSeek, Qwen (DashScope), OpenRouter, Groq, Ollama local
+  (`http://localhost:11434/v1`, **sans clé**), OpenAI. `PRESETS`
+  (libellé, base URL, modèle) pré-remplit les réglages au choix du service.
+  Conversation Gemini → messages OpenAI : appels d'outils → `tool_calls`
+  (ids séquentiels `call_N`), résultats → messages `tool` rattachés dans
+  l'ordre ; `tools` OpenAI = déclarations Gemini (schéma déjà compatible).
+  Flux : deltas texte rendus à mesure ; `tool_calls` (arguments en
+  fragments) accumulés par index → un chunk `functionCall` final. Erreurs :
+  401/403 → clé refusée, 404 → modèle/endpoint introuvable, 429 → limite,
+  5xx → technique, `ConnectionError` → message amical Ollama ; certains
+  fournisseurs renvoient l'erreur avec HTTP 200 dans la charge
+  (`_check_payload_error`). Ne porte pas la recherche web
+  (`llm.web_search_supported()` = False).
+- Configuration : par fournisseur dans `db.app_state` — `llm.provider`
+  (`gemini` défaut / `openai`) ; Gemini : `llm.gemini.api_key` (repli env
+  `GEMINI_API_KEY`) + `llm.gemini.model` (repli **lecture** sur le stockage
+  legacy `llm.model`, write-through à l'enregistrement) ; OpenAI :
+  `llm.openai.{api_key,model,base_url}` (modèle = nom libre ; base URL
+  défaut `api.openai.com/v1`). `set_api_key("")` retire la clé — pour
+  OpenAI aussi le modèle : c'est le marqueur « configuré » d'un fournisseur
+  local sans clé. `is_configured()` : Gemini = clé présente ; OpenAI = nom
+  de modèle non vide. Modèle par défaut Gemini `gemini-3.8-flash` (free
+  tier, stable) ; sélecteur `llm.MODELS`. La clé n'est jamais affichée
+  (règle « sources ») : champ `password`, placeholder, jamais pré-rempli.
+  `llm.web_search` (« 1 »/« 0 », défaut activé) contrôle la recherche web —
+  **capacité Gemini seule** (`web_search_supported()`). Règle : **seule la
+  section « Advanced » dépend d'un modèle** — aucun appel LLM au démarrage,
+  dans la navigation ou dans les autres vues (`nav_views()` ne fait qu'un
+  check local) ; un fournisseur en panne ne bloque jamais le reste de
+  l'app. Garantie testée par `tests/test_llm_isolation.py` : l'app complète
+  est rendue vue par vue avec les points d'entrée du LLM (les deux clients)
+  piégés (sans clé) ou en panne (configurés), réseau bloqué.
 - `ai_tools.py` : 7 outils enregistrés dans `TOOLS` (fonction + description +
   schéma JSON) — `get_portfolio`, `get_score(period)`, `get_benchmarks(period)`
   (CAC 40, S&P 500 PEA, MSCI World, or GLD, Bitcoin), `get_fundamentals`,

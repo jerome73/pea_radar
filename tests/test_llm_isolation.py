@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from market_screener import app, llm, llm_gemini, navigation
+from market_screener import app, llm, llm_gemini, llm_openai, navigation
 from market_screener import portfolio as pf
 
 APP_PATH = Path(app.__file__)
@@ -73,6 +73,8 @@ def llm_trap(monkeypatch):
     monkeypatch.setattr(llm, "run_agent", _trap)
     monkeypatch.setattr(llm_gemini, "ping", _trap)
     monkeypatch.setattr(llm_gemini.GeminiClient, "stream", _trap)
+    monkeypatch.setattr(llm_openai, "ping", _trap)
+    monkeypatch.setattr(llm_openai.OpenAIClient, "stream", _trap)
 
 
 @pytest.fixture
@@ -85,6 +87,8 @@ def dead_provider(monkeypatch):
     monkeypatch.setattr(llm, "run_agent", _dead)
     monkeypatch.setattr(llm_gemini, "ping", _dead)
     monkeypatch.setattr(llm_gemini.GeminiClient, "stream", _dead)
+    monkeypatch.setattr(llm_openai, "ping", _dead)
+    monkeypatch.setattr(llm_openai.OpenAIClient, "stream", _dead)
 
 
 def test_app_renders_every_view_without_llm_key(monkeypatch, llm_trap, hermetic_app):
@@ -111,9 +115,36 @@ def test_app_renders_every_view_when_provider_is_down(dead_provider, hermetic_ap
         _no_errors(at, f"vue « {view} »")
 
 
+def test_app_renders_every_view_when_openai_provider_is_down(
+    dead_provider, hermetic_app
+):
+    """Fournisseur « compatible OpenAI » configuré sans clé (Ollama) et en
+    panne : toutes les vues passent, « Advanced » comprise au rendu."""
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    llm.set_model("qwen3:8b")
+    assert navigation.VIEW_ADVANCED in navigation.nav_views()
+
+    for view in navigation.nav_views():
+        at = _run_app_once(view)
+        _no_errors(at, f"vue « {view} »")
+
+
 def test_provider_outage_is_contained_in_advanced_chat(dead_provider, hermetic_app):
     """Panne du fournisseur : l'erreur s'affiche dans le chat, point."""
     llm.set_api_key("AIzaTest")
+    at = AppTest.from_string(_ADVANCED_SCRIPT).run()
+    _no_errors(at, "rendu de la vue")
+    at.get("chat_input")[0].set_value("Analyse mon portefeuille")
+    at.run()
+    _no_errors(at, "question posée pendant la panne")
+    errors = "\n".join(error.value for error in at.error)
+    assert "Fournisseur injoignable" in errors
+
+
+def test_openai_outage_is_contained_in_advanced_chat(dead_provider, hermetic_app):
+    """Panne d'un fournisseur « compatible OpenAI » : contenu dans le chat."""
+    llm.set_provider(llm.PROVIDER_OPENAI)
+    llm.set_model("qwen3:8b")
     at = AppTest.from_string(_ADVANCED_SCRIPT).run()
     _no_errors(at, "rendu de la vue")
     at.get("chat_input")[0].set_value("Analyse mon portefeuille")
