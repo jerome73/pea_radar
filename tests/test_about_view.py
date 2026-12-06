@@ -104,3 +104,33 @@ def test_about_reset_cancel_keeps_data(tmp_path, monkeypatch):
     at.button(key=about_view.RESET_CANCEL_KEY).click().run()
 
     assert (target / "state.db").exists()
+
+
+def test_docs_advanced_methodology():
+    """L'onglet Méthodologie documente Advanced : agent, outils, exemple."""
+    from market_screener import ai_tools
+
+    st.session_state.clear()
+    at = AppTest.from_string(
+        """
+from market_screener.docs_view import render_docs_page
+render_docs_page()
+"""
+    ).run()
+    assert not [error.value for error in at.exception]
+
+    subheaders = [value.value for value in at.subheader]
+    assert "🧠 Advanced — agent LLM et outils" in subheaders
+    body = "\n".join(markdown.value for markdown in at.markdown)
+    assert "État de santé" in body
+    assert "🔧" in body
+    # Le tableau des outils est généré depuis ai_tools.TOOLS.
+    tools_frame = next(
+        value
+        for value in (item.value for item in at.dataframe)
+        if hasattr(value, "columns") and "Outil" in list(value.columns)
+    )
+    assert len(tools_frame) == len(ai_tools.TOOLS)
+    assert set(tools_frame["Outil"]) == {
+        entry["label"] for entry in ai_tools.TOOLS.values()
+    }

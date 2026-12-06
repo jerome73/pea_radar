@@ -80,6 +80,21 @@ préréglements
 (« ✂️ Faire son marché ») définissent le périmètre, qui s'applique au classement
 des Idées PEA (« Univers : N valeurs »).
 
+La section **🧠 Advanced** (visible dans la navigation dès que l'analyse IA est
+configurée) fait analyser le portefeuille actif par un assistant conversationnel.
+Le modèle est au choix : **Gemini** (free tier gratuit, clé Google) ou une **API
+compatible OpenAI** — DeepSeek, Qwen, OpenRouter, Groq ou un serveur local comme
+**Ollama** (sans clé) — réglé dans ⚙️ Réglages → « 🧠 Analyse IA » (test de
+connexion inclus). Le modèle ne connaît aucun chiffre par lui-même : il s'appuie
+sur les **outils de l'application** (valorisation, note /20, références de
+marché, fondamentaux, actualités, univers PEA, simulation d'arbitrage
+avant/après), signalés par des marqueurs 🔧 dans la réponse ; une recherche web
+en direct (Gemini) apporte le contexte macro et l'actualité, sources listées. La
+conversation est conservée sur la machine (elle survit aux redémarrages et aux
+nouveaux onglets), et aucun appel au modèle n'est effectué hors de cette section :
+le reste de l'application fonctionne toujours, même fournisseur en panne.
+Indication, pas un conseil en investissement.
+
 Chaque cours, historique ou jeu de données affiche sa provenance et son heure de
 récupération (« HH:MM » aujourd'hui, « JJ/MM HH:MM » sinon). Le bouton
 **Rafraîchir** force une nouvelle lecture ; les actualités et les alertes ont

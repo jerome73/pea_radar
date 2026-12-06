@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import streamlit as st
 
+from market_screener import llm
 from market_screener.branding import APP_TAGLINE, APP_TITLE, LOGO_PATH
 from market_screener.navigation import (
+    VIEW_ADVANCED,
     VIEW_ALERTS,
     VIEW_IDEAS,
     VIEW_PERFORMANCE,
@@ -47,10 +49,20 @@ def render_home_page() -> None:
                     "actualités de toute valeur admissible au PEA.",
                     "- **Univers PEA** — la liste des valeurs éligibles, "
                     "construite automatiquement chaque jour.",
+                    "- **Advanced** — analyse IA de votre portefeuille : un "
+                    "assistant conversationnel qui s'appuie sur les outils "
+                    "de l'application (note /20, références, fondamentaux, "
+                    "actualités, simulation d'arbitrage) et n'invente aucun "
+                    "chiffre ; le modèle se règle dans ⚙️ Réglages (Gemini "
+                    "free tier ou compatible OpenAI) et la conversation est "
+                    "conservée sur votre machine.",
                 )
             )
         )
-        st.caption("100 % gratuit, sans clé API : données publiques, mises en cache.")
+        st.caption(
+            "100 % gratuit, sans clé API par défaut : données publiques, "
+            "mises en cache."
+        )
 
         st.subheader("🚀 Par quoi commencer ?")
         st.markdown(
@@ -74,7 +86,8 @@ def render_home_page() -> None:
             "lui qui déclenche les alertes."
         )
 
-    ideas_col, portfolio_col, performance_col, alerts_col = st.columns(4)
+    columns = st.columns(5 if llm.is_configured() else 4)
+    ideas_col, portfolio_col, performance_col, alerts_col = columns[:4]
     with ideas_col:
         if st.button("📊 Idées", type="primary", key="home-go-ideas", width="stretch"):
             go_to(VIEW_IDEAS)
@@ -91,3 +104,8 @@ def render_home_page() -> None:
         if st.button("🔔 Alertes", key="home-go-alerts", width="stretch"):
             go_to(VIEW_ALERTS)
             st.rerun()
+    if llm.is_configured():
+        with columns[4]:
+            if st.button("🧠 Advanced", key="home-go-advanced", width="stretch"):
+                go_to(VIEW_ADVANCED)
+                st.rerun()

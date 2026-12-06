@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from market_screener import (
+    ai_tools,
     alerts,
     allocation,
     analysis,
@@ -105,10 +106,12 @@ def _render_features() -> None:
         (
             "🏠 Accueil — page de démarrage",
             "Affichée au premier lancement : ce que fait chaque section, les "
-            "trois premières étapes pour démarrer et un tour de la navigation en "
-            "30 secondes. Trois boutons raccourcis mènent directement aux Idées, "
-            "au Portefeuille et aux Alertes. Le logo et l'image de fond (cristaux "
-            "et parapente) sont partagés avec la page « À propos de l'auteur ».",
+            "étapes pour démarrer et un tour de la navigation en 30 secondes. "
+            "Quatre boutons raccourcis mènent aux Idées, au Portefeuille, à la "
+            "Performance et aux Alertes ; un cinquième — 🧠 Advanced — "
+            "apparaît quand l'analyse IA est configurée. Le logo et l'image "
+            "de fond (cristaux et parapente) sont partagés avec la page « À "
+            "propos de l'auteur ».",
         ),
         (
             "🔎 Screener — recherche et fiche d'un titre",
@@ -222,8 +225,10 @@ def _render_features() -> None:
             "règlent dans ⚙️ Réglages → « 🧠 Analyse IA » (avec test de "
             "connexion) ; la section n'apparaît dans la navigation que si le "
             "fournisseur est configuré (clé pour Gemini, nom de modèle pour "
-            "un fournisseur local). Indication, pas un conseil en "
-            "investissement.",
+            "un fournisseur local). L'architecture de l'agent, les 7 outils "
+            "et un exemple de traitement complet sont décrits dans l'onglet "
+            "« 🧪 Méthodologie », rubrique « 🧠 Advanced ». Indication, pas "
+            "un conseil en investissement.",
         ),
         (
             "🛒 Achat suggéré avec les espèces",
@@ -655,6 +660,88 @@ def _render_methodology() -> None:
         "Les articles vus par plusieurs sources sont dédupliqués par titre "
         "normalisé. Indicateurs automatiques, fournis à titre informatif : "
         "ce ne sont pas des conseils en investissement."
+    )
+
+    st.subheader("🧠 Advanced — agent LLM et outils")
+    st.caption(
+        "L'analyse est assurée par un modèle que vous choisissez — Gemini "
+        "(free tier gratuit) ou une API compatible OpenAI (DeepSeek, Qwen, "
+        "OpenRouter, Groq, Ollama local sans clé) — réglé dans ⚙️ Réglages "
+        "→ « 🧠 Analyse IA ». La conversation est conservée sur votre "
+        "machine (elle survit aux redémarrages et aux nouveaux onglets) ; "
+        "« 🧹 Nouvelle conversation » repart de zéro."
+    )
+    st.caption(
+        "**Boucle modèle → outils → modèle** : pour répondre, le modèle "
+        "demande les données qu'il lui faut, l'application les fournit, le "
+        "modèle compose sa réponse (six tours d'outils maximum par réponse). "
+        "Chaque appel s'affiche en direct au-dessus de la réponse sous la "
+        "forme d'un marqueur « > 🔧 {outil} ». Une erreur d'outil est "
+        "renvoyée au modèle : il la signale honnêtement et n'en tire aucune "
+        "conclusion."
+    )
+    st.caption(
+        "**Règle d'or** : le modèle ne connaît aucun chiffre par lui-même — "
+        "tous les nombres proviennent des outils ci-dessous, c'est-à-dire de "
+        "la même logique de calcul que le reste de l'application. "
+        "**Isolation** : aucun appel au modèle au démarrage, dans la "
+        "navigation ou dans les autres vues ; un fournisseur en panne ne "
+        "bloque jamais le reste de l'application, et la section n'apparaît "
+        "dans la navigation que si le fournisseur est configuré."
+    )
+    st.caption(
+        "**Recherche web (Gemini uniquement)** : contexte macroéconomique et "
+        "actualité récente, jamais pour les chiffres du portefeuille ; les "
+        "pages consultées sont listées sous la réponse (« 🌐 Sources web ») "
+        "et conservées avec la conversation ; elle se désactive dans les "
+        "réglages, et le modèle continue sans elle s'il ne la supporte pas."
+    )
+    tool_rows = [
+        {
+            "Outil": entry["label"],
+            "Ce qu'il fournit": entry["description"],
+            "Paramètres": (", ".join(entry["parameters"]["properties"]) or "aucun"),
+        }
+        for entry in ai_tools.TOOLS.values()
+    ]
+    st.dataframe(pd.DataFrame(tool_rows), hide_index=True, width="stretch")
+    st.caption(
+        "Résultats en JSON (valeurs numpy et NaN converties) ; une erreur "
+        "(paramètre manquant, fournisseur indisponible, univers PEA non "
+        "construit…) est renvoyée au modèle comme « erreur : … ». La période "
+        "est libre ("
+        + ", ".join(code for _, code in ai_tools.EVOLUTION_PERIODS)
+        + f", défaut {ai_tools.DEFAULT_PERIOD}) ; la simulation d'arbitrage "
+        "n'est jamais exécutée : elle calcule seulement la valeur et la note "
+        "/20 avant et après."
+    )
+    st.markdown(
+        "**Exemple de traitement — starter « 🩺 État de santé »** : le clic "
+        "envoie la question « Fais-moi un bilan de santé de mon portefeuille "
+        ": note /20, concentrations, diversification et devises, avec trois "
+        "recommandations concrètes. » Séquence type :"
+    )
+    st.markdown(
+        "1. `> 🔧 💼 Portefeuille` — la valorisation complète : chaque ligne "
+        "(quantité, cours, valeur en euros, poids, plus-value), espèces et "
+        "valeur totale.\n"
+        "2. `> 🔧 🎯 Note /20 · 1y` — la note par critère (performance, "
+        "concentration, devises, drawdown…) avec son détail, comparée à la "
+        "référence la plus exploitable ; éventuellement `> 🔧 📈 Références "
+        "· 1y` pour situer la performance (CAC 40, S&P 500 PEA, MSCI World, "
+        "or, Bitcoin).\n"
+        "3. Approfondissement — `> 🔧 🔬 Fondamentaux · MC.PA` sur la ligne "
+        "la plus concentrée, `> 🔧 🌍 Univers PEA · IWDA.L` pour le contexte "
+        "pays/secteur/thème, ou `> 🔧 ⚖️ Simulation d'arbitrage` pour "
+        "chiffrer avant/après une recommandation.\n"
+        "4. Le modèle rédige la réponse finale (petits titres, listes) : la "
+        "note globale et sa décomposition, les concentrations par titre, "
+        "secteur et devise, le niveau de diversification, trois "
+        "recommandations concrètes — suivies du rappel « Indication, pas un "
+        "conseil en investissement. », et du bloc « 🌐 Sources web » si la "
+        "recherche web a été utilisée.\n\n"
+        "La séquence exacte varie d'un modèle à l'autre ; chaque chiffre "
+        "affiché est celui de l'outil qui l'a fourni."
     )
 
 

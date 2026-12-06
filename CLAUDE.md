@@ -252,6 +252,11 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   La recherche web est régie par un case dans la section réglages ; la
   réponse finale peut porter un bloc « 🌐 Sources web » numéroté (conservé
   dans la conversation — clé `sources` du message — et re-rendu à chaque run).
+- Le mode d'emploi in-app (`docs_view.py`, tab « 🧪 Méthodologie ») documente
+  la section : architecture de l'agent, tableau des 7 outils **généré depuis
+  `ai_tools.TOOLS`** et exemple de traitement du starter « 🩺 État de santé »
+  ; la page d'accueil liste la section et un raccourci 🧠 Advanced apparaît
+  quand le fournisseur est configuré (`home_view.py`).
 
 ## Alertes PEA et documentation
 

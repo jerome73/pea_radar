@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from market_screener import branding
+from market_screener import branding, llm
 
 _SCRIPT = """
 import streamlit as st
@@ -42,7 +42,7 @@ def test_home_page_renders_welcome_and_sections():
     assert "sans clé API" in captions
 
 
-def test_home_page_lists_the_six_sections():
+def test_home_page_lists_the_seven_sections():
     at = _run()
     body = "\n".join(markdown.value for markdown in at.markdown)
     for section in (
@@ -52,6 +52,7 @@ def test_home_page_lists_the_six_sections():
         "Performance",
         "Screener",
         "Univers PEA",
+        "Advanced",
     ):
         assert section in body
 
@@ -69,3 +70,20 @@ def test_home_ctas_navigate_to_each_view():
         button[0].click().run()
         assert not [error.value for error in at.exception]
         assert f"view={view}" in [caption.value for caption in at.caption]
+
+
+def test_home_advanced_cta_only_when_configured():
+    # Non configuré : pas de raccourci Advanced (comme la barre latérale).
+    at = _run()
+    assert not [error.value for error in at.exception]
+    assert not [item for item in at.button if item.key == "home-go-advanced"]
+
+    # Configuré : le raccourci apparaît et navigue vers la section.
+    llm.set_api_key("AIzaTest")
+    at = _run()
+    assert not [error.value for error in at.exception]
+    button = [item for item in at.button if item.key == "home-go-advanced"]
+    assert len(button) == 1
+    button[0].click().run()
+    assert not [error.value for error in at.exception]
+    assert "view=advanced" in [caption.value for caption in at.caption]
