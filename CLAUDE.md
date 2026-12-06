@@ -240,7 +240,9 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   `llm.is_configured()` (`navigation.nav_views()` dynamique, repli Screener) ;
   sinon écran d'accueil pointant vers ⚙️ Réglages → « 🧠 Analyse IA »
   (`render_llm_settings()` dans le popover des réglages, après « Sources &
-  quotas »). Starters en `st.button` en colonnes (`st.pills` crash AppTest) ;
+  quotas »). Starters en `st.button` en colonnes (`st.pills` crash AppTest) :
+  à l'état vide sous « Pour démarrer : », et en cours de discussion dans un
+  expander « 💡 Questions types » ;
   la conversation est en `st.session_state` (clé `advanced::conversation`)
   **et persistée sur disque** (`state.db`, clé `advanced.conversation`,
   JSON) : chargée à l'entrée de la section si la session est neuve,

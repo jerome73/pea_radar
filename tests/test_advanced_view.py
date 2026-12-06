@@ -128,6 +128,31 @@ def test_starter_click(monkeypatch):
     assert conversation[1]["role"] == "model"
 
 
+def test_starter_click_mid_conversation(monkeypatch):
+    """En cours de discussion, les questions types restent accessibles."""
+    llm.set_api_key("AIzaTest")
+    _patch_agent(monkeypatch)
+    at = AppTest.from_string(_CHAT_SCRIPT).run()
+    at.get("chat_input")[0].set_value("Première question")
+    at.run()
+    _assert_no_error(at)
+    # L'expander « Questions types » se rend au run suivant, avec le
+    # bouton « Nouvelle conversation ».
+    at.run()
+    _assert_no_error(at)
+    assert len(at.get("button")) == len(advanced_view.STARTERS) + 1
+    label, prompt = advanced_view.STARTERS[0]
+    button = next(
+        item for item in at.get("button") if item.key == f"advanced::starter::{label}"
+    )
+    button.set_value(True)
+    at.run()
+    _assert_no_error(at)
+    conversation = _session(at, advanced_view.CONVERSATION_KEY)
+    assert conversation[2] == {"role": "user", "text": prompt}
+    assert conversation[3]["role"] == "model"
+
+
 def test_new_chat_reset(monkeypatch):
     llm.set_api_key("AIzaTest")
     _patch_agent(monkeypatch)

@@ -174,6 +174,9 @@ def _render_chat() -> None:
             st.markdown(_message_markdown(message))
     if not conversation:
         _render_starters()
+    else:
+        with st.expander("💡 Questions types"):
+            _starter_buttons()
     pending = st.session_state.pop(PENDING_KEY, None)
     if not pending:
         pending = st.chat_input(
@@ -196,8 +199,13 @@ def _render_chat() -> None:
 
 
 def _render_starters() -> None:
-    """Boutons de départ (en colonnes : ``st.pills`` n'est pas stable)."""
+    """Boutons de départ à l'état vide (en colonnes : ``st.pills`` n'est pas stable)."""
     st.caption("Pour démarrer :")
+    _starter_buttons()
+
+
+def _starter_buttons() -> None:
+    """Les questions types (état vide ou expander, mêmes clés widget)."""
     for row in (STARTERS[:3], STARTERS[3:]):
         columns = st.columns(3)
         for column, (label, prompt) in zip(columns, row):
