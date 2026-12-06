@@ -109,9 +109,10 @@ def _render_features() -> None:
             "étapes pour démarrer et un tour de la navigation en 30 secondes. "
             "Quatre boutons raccourcis mènent aux Idées, au Portefeuille, à la "
             "Performance et aux Alertes ; un cinquième — 🧠 Advanced — "
-            "apparaît quand l'analyse IA est configurée. Le logo et l'image "
-            "de fond (cristaux et parapente) sont partagés avec la page « À "
-            "propos de l'auteur ».",
+            "apparaît quand l'analyse IA est configurée. Le fond est la "
+            "texture « réseaux de neurones » (commune à la barre latérale), "
+            "l'image « cristaux et parapente » clôt la page, et le logo est "
+            "partagé avec la page « À propos de l'auteur ».",
         ),
         (
             "🔎 Screener — recherche et fiche d'un titre",

@@ -590,15 +590,20 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   glyphe est recentré dans le carré 128×128 (groupe `translate(0 -9.25)`)
   car le repère du wordmark le laisse bas. L'icône sert de favicon (onglet)
   et de source du `.icns` du bundle (Dock).
-- Le fond des pages Accueil et « À propos de l'auteur » est
-  `cristal-parapente-ia.png` (racine du projet, `branding.ABOUT_BG_PATH`) et
-  le fond de la barre latérale est `reseau-neurones.png`
-  (`branding.SIDEBAR_BG_PATH`) : les images sont utilisées **telles quelles**
-  (aucun traitement ni découpage), injectées en data URI par
-  `section_bg.section_background_css()` (position « bottom right » : l'art est
-  en bas à droite, le contenu reste à gauche) et
-  `section_bg.sidebar_background_css()` sur `[data-testid="stSidebar"]`
-  (image sombre : le texte de la sidebar reste lisible sans voile).
+- Les fonds (images de la racine du projet, utilisées **telles quelles** —
+  aucun traitement ni découpage — et injectées en data URI) :
+  - **Accueil** : `reseau-neurones.png` (`branding.HOME_BG_PATH`, position
+    « center », texture plexus uniforme) via
+    `section_bg.section_background_css(position, image_path=…)` ;
+    `cristal-parapente-ia.png` clôt la page, affichée en pleine largeur
+    après les boutons raccourcis.
+  - **« À propos de l'auteur »** : `cristal-parapente-ia.png`
+    (`branding.ABOUT_BG_PATH`), position « bottom right » : l'art est en
+    bas à droite, le contenu reste à gauche.
+  - **Barre latérale** : `reseau-neurones.png`
+    (`branding.SIDEBAR_BG_PATH`) via
+    `section_bg.sidebar_background_css()` sur `[data-testid="stSidebar"]`
+    (image sombre : le texte de la sidebar reste lisible sans voile).
 
 ## Packaging macOS
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
@@ -87,3 +89,19 @@ def test_home_advanced_cta_only_when_configured():
     button[0].click().run()
     assert not [error.value for error in at.exception]
     assert "view=advanced" in [caption.value for caption in at.caption]
+
+
+def test_home_background_uses_the_neural_mesh_texture():
+    """L'Accueil prend la maille « réseaux de neurones » en fond."""
+    at = _run()
+    assert not [error.value for error in at.exception]
+
+    style = next(
+        value
+        for value in (markdown.value for markdown in at.markdown)
+        if value.lstrip().startswith("<style>")
+    )
+    mesh = base64.b64encode(branding.HOME_BG_PATH.read_bytes()).decode("ascii")
+    cristal = base64.b64encode(branding.ABOUT_BG_PATH.read_bytes()).decode("ascii")
+    assert f"data:image/png;base64,{mesh}" in style
+    assert f"data:image/png;base64,{cristal}" not in style

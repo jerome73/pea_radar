@@ -5,7 +5,13 @@ from __future__ import annotations
 import streamlit as st
 
 from market_screener import llm
-from market_screener.branding import APP_TAGLINE, APP_TITLE, LOGO_PATH
+from market_screener.branding import (
+    ABOUT_BG_PATH,
+    APP_TAGLINE,
+    APP_TITLE,
+    HOME_BG_PATH,
+    LOGO_PATH,
+)
 from market_screener.navigation import (
     VIEW_ADVANCED,
     VIEW_ALERTS,
@@ -16,14 +22,15 @@ from market_screener.navigation import (
 )
 from market_screener.section_bg import section_background_css
 
-# L'art (cristaux + parapente) est en bas à droite de l'image : le contenu est
-# aligné à gauche pour le laisser visible.
-_BG_POSITION = "bottom right"
+# Fond : la maille « réseaux de neurones » (même image que la barre
+# latérale). La texture est uniforme, la position n'a pas d'importance ;
+# le contenu reste aligné à gauche.
+_BG_POSITION = "center"
 
 
 def render_home_page() -> None:
     """Accueil : ce que fait l'application, par où commencer, navigation."""
-    css = section_background_css(_BG_POSITION)
+    css = section_background_css(_BG_POSITION, image_path=HOME_BG_PATH)
     if css is not None:
         st.markdown(css, unsafe_allow_html=True)
 
@@ -109,3 +116,6 @@ def render_home_page() -> None:
             if st.button("🧠 Advanced", key="home-go-advanced", width="stretch"):
                 go_to(VIEW_ADVANCED)
                 st.rerun()
+
+    # L'art (cristaux + parapente) clôt la page ; il n'est plus en fond.
+    st.image(str(ABOUT_BG_PATH), width="stretch")

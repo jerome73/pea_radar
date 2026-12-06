@@ -18,6 +18,16 @@ def test_section_background_css_embeds_the_cristal_image():
     assert f"data:image/png;base64,{encoded}" in css
 
 
+def test_home_background_css_embeds_the_neural_mesh():
+    css = section_bg.section_background_css("center", image_path=branding.HOME_BG_PATH)
+    assert css is not None
+    assert "background-position: center" in css
+    encoded = base64.b64encode(branding.HOME_BG_PATH.read_bytes()).decode("ascii")
+    assert f"data:image/png;base64,{encoded}" in css
+    cristal = base64.b64encode(branding.ABOUT_BG_PATH.read_bytes()).decode("ascii")
+    assert f"data:image/png;base64,{cristal}" not in css
+
+
 def test_sidebar_background_css_embeds_the_neural_mesh():
     css = section_bg.sidebar_background_css()
     assert css is not None
@@ -32,3 +42,8 @@ def test_background_css_is_none_when_the_image_is_missing():
         assert section_bg.sidebar_background_css("top") is None
     with patch.object(section_bg, "ABOUT_BG_PATH", missing):
         assert section_bg.section_background_css("top") is None
+    with patch.object(branding, "HOME_BG_PATH", missing):
+        assert (
+            section_bg.section_background_css("top", image_path=branding.HOME_BG_PATH)
+            is None
+        )

@@ -327,8 +327,8 @@ market-screener/
 ├── scripts/build_dmg.sh           # Bundle macOS .app + .dmg (py2app + pywebview)
 ├── packaging/                     # Lanceur pywebview et config py2app
 ├── tests/                 # Tests pytest
-├── cristal-parapente-ia.png # Fond des pages Accueil et « À propos de l'auteur »
-├── reseau-neurones.png      # Fond de la barre latérale
+├── cristal-parapente-ia.png # Image en bas de l'Accueil, fond de « À propos de l'auteur »
+├── reseau-neurones.png      # Fond de la barre latérale et de l'Accueil
 ├── pyproject.toml         # Métadonnées du paquet et config ruff/pytest
 ├── requirements.txt
 └── LICENSE

@@ -50,9 +50,14 @@ def _background_css(image_path: Path, selector: str, position: str) -> str | Non
     return css
 
 
-def section_background_css(position: str = "center top") -> str | None:
+def section_background_css(
+    position: str = "center top",
+    image_path: Path | None = None,
+) -> str | None:
     """Fond du conteneur principal (pages Accueil et À propos)."""
-    return _background_css(ABOUT_BG_PATH, "stMainBlockContainer", position)
+    return _background_css(
+        image_path or ABOUT_BG_PATH, "stMainBlockContainer", position
+    )
 
 
 def sidebar_background_css(position: str = "center") -> str | None:
