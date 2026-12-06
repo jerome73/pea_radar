@@ -39,8 +39,8 @@ OPTIONS = {
         "CFBundleDisplayName": "PEA Radar",
         "CFBundleName": "PEA Radar",
         "CFBundleIdentifier": "fr.jarnou.pea-radar",
-        "CFBundleShortVersionString": "1.3.0",
-        "CFBundleVersion": "5",
+        "CFBundleShortVersionString": "1.3.1",
+        "CFBundleVersion": "6",
         "NSHighResolutionCapable": True,
         # Le serveur Streamlit tourne en http local (127.0.0.1).
         "NSAppTransportSecurity": {"NSAllowsArbitraryLoads": True},
