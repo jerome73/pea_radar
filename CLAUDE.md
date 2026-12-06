@@ -241,8 +241,12 @@ tests/                # Tests pytest ; yfinance et requests sont TOUJOURS mocké
   sinon écran d'accueil pointant vers ⚙️ Réglages → « 🧠 Analyse IA »
   (`render_llm_settings()` dans le popover des réglages, après « Sources &
   quotas »). Starters en `st.button` en colonnes (`st.pills` crash AppTest) ;
-  la conversation est en `st.session_state` (clé `advanced::conversation`),
-  `st.chat_input` pour la saisie libre, « 🧹 Nouveau chat » pour repartir.
+  la conversation est en `st.session_state` (clé `advanced::conversation`)
+  **et persistée sur disque** (`state.db`, clé `advanced.conversation`,
+  JSON) : chargée à l'entrée de la section si la session est neuve,
+  sauvegardée après chaque échange — survie aux redémarrages serveur,
+  nouveaux onglets et alternance app installée / serveur dev ;
+  « 🧹 Nouvelle conversation » efface session **et** disque.
   La recherche web est régie par un case dans la section réglages ; la
   réponse finale peut porter un bloc « 🌐 Sources web » numéroté (conservé
   dans la conversation — clé `sources` du message — et re-rendu à chaque run).

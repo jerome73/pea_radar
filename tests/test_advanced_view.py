@@ -1,10 +1,13 @@
-"""Tests de la vue « Advanced » : setup, navigation, chat (agent simulé)."""
+"""Tests de la vue « Advanced » : setup, navigation, chat (agent simulé),
+conversation persistée."""
 
 from __future__ import annotations
 
+import json
+
 from streamlit.testing.v1 import AppTest
 
-from market_screener import advanced_view, llm, navigation
+from market_screener import advanced_view, db, llm, navigation
 
 _SETUP_SCRIPT = """
 from market_screener import advanced_view
@@ -189,6 +192,49 @@ def test_chat_renders_web_sources(monkeypatch):
     _assert_no_error(at)
     texts = _chat_texts(at)
     assert any("Sources web" in text and "Boursorama" in text for text in texts)
+
+
+# --- Conversation persistée -----------------------------------------------------------
+
+
+def test_conversation_persists_across_sessions(monkeypatch):
+    """Serveur/onglet neuf : le fil est restauré depuis le disque."""
+    llm.set_api_key("AIzaTest")
+    _patch_agent(monkeypatch)
+    at = AppTest.from_string(_CHAT_SCRIPT).run()
+    at.get("chat_input")[0].set_value("Première question")
+    at.run()
+    _assert_no_error(at)
+    stored = json.loads(db.state_get(advanced_view.CONVERSATION_STATE_KEY))
+    assert stored[0] == {"role": "user", "text": "Première question"}
+    # Nouvelle session : état de session Streamlit vide, même disque.
+    at2 = AppTest.from_string(_CHAT_SCRIPT).run()
+    _assert_no_error(at2)
+    conversation = _session(at2, advanced_view.CONVERSATION_KEY)
+    assert [item["role"] for item in conversation] == ["user", "model"]
+    assert conversation[0]["text"] == "Première question"
+    assert conversation[1]["text"] == _AGENT_TEXT
+    texts = _chat_texts(at2)
+    assert any("Première question" in text for text in texts)
+    assert any(_AGENT_TEXT in text for text in texts)
+
+
+def test_new_conversation_clears_disk(monkeypatch):
+    llm.set_api_key("AIzaTest")
+    _patch_agent(monkeypatch)
+    at = AppTest.from_string(_CHAT_SCRIPT).run()
+    at.get("chat_input")[0].set_value("Question")
+    at.run()
+    _assert_no_error(at)
+    # Le bouton « Nouvelle conversation » apparaît au run suivant.
+    at.run()
+    _assert_no_error(at)
+    reset = next(item for item in at.get("button") if item.key == "advanced::reset")
+    reset.set_value(True)
+    at.run()
+    _assert_no_error(at)
+    assert _session(at, advanced_view.CONVERSATION_KEY) == []
+    assert json.loads(db.state_get(advanced_view.CONVERSATION_STATE_KEY)) == []
 
 
 # --- Réglages « Analyse IA » ----------------------------------------------------------

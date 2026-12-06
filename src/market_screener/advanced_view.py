@@ -2,7 +2,9 @@
 
 Le modèle ne connaît aucun chiffre par lui-même : tous les nombres sont
 fournis par les outils de l'application (``ai_tools``) via la boucle
-``llm.run_agent``. La conversation est conservée en session ; le
+``llm.run_agent``. La conversation est conservée en session **et persistée
+sur disque** (``state.db``) : elle survit aux redémarrages du serveur, aux
+nouveaux onglets et à l'alternance app installée / serveur dev. Le
 fournisseur (Gemini ou API compatible OpenAI : DeepSeek, Qwen, Ollama
 local…), le modèle et la clé se règlent dans la sidebar (« ⚙️ Réglages →
 🧠 Analyse IA ») et la clé n'est jamais affichée.
@@ -10,12 +12,16 @@ local…), le modèle et la clé se règlent dans la sidebar (« ⚙️ Réglage
 
 from __future__ import annotations
 
+import json
+
 import streamlit as st
 
-from market_screener import ai_tools, llm, llm_openai
+from market_screener import ai_tools, db, llm, llm_openai
 
 CONVERSATION_KEY = "advanced::conversation"
 PENDING_KEY = "advanced::pending"
+#: Persistance du fil actif (état applicatif, ``state.db``).
+CONVERSATION_STATE_KEY = "advanced.conversation"
 
 DISCLAIMER = "Indication, pas un conseil en investissement."
 
@@ -90,11 +96,36 @@ def _message_markdown(message: dict[str, str]) -> str:
     return text
 
 
+def _conversation_persisted() -> list[dict[str, str]]:
+    """Fil de conversation persisté sur disque (``[]`` si aucun ou illisible)."""
+    raw = db.state_get(CONVERSATION_STATE_KEY)
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return [
+        message
+        for message in data
+        if isinstance(message, dict)
+        and message.get("role") in ("user", "model")
+        and isinstance(message.get("text"), str)
+    ]
+
+
+def _persist_conversation(conversation: list[dict[str, str]]) -> None:
+    """Conserve le fil actif sur disque (lecture seule pour le LLM)."""
+    db.state_set(CONVERSATION_STATE_KEY, json.dumps(conversation, ensure_ascii=False))
+
+
 def _conversation() -> list[dict[str, str]]:
-    """Conversation de la session (liste de ``{"role", "text"}``)."""
+    """Conversation de la session, restaurée depuis le disque si besoin."""
     conversation = st.session_state.get(CONVERSATION_KEY)
     if not isinstance(conversation, list):
-        conversation = []
+        conversation = _conversation_persisted()
         st.session_state[CONVERSATION_KEY] = conversation
     return conversation
 
@@ -108,8 +139,9 @@ def render_advanced_page() -> None:
     if not llm.is_configured():
         _render_setup()
         return
-    if _conversation() and st.button("🧹 Nouveau chat", key="advanced::reset"):
+    if _conversation() and st.button("🧹 Nouvelle conversation", key="advanced::reset"):
         st.session_state[CONVERSATION_KEY] = []
+        _persist_conversation([])
         st.rerun()
     _render_chat()
 
@@ -160,6 +192,7 @@ def _render_chat() -> None:
                 message["sources"] = sources
             conversation.append(message)
         st.session_state[CONVERSATION_KEY] = conversation
+        _persist_conversation(conversation)
 
 
 def _render_starters() -> None:
